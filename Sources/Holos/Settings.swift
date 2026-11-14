@@ -192,18 +192,6 @@ final class Settings: ObservableObject {
         didSet { defaults.set(playSounds, forKey: "playSounds") }
     }
 
-    /// Виправляти розпізнаний текст мовною моделлю на локальному сервері (див. TextCorrector)
-    @Published var correctionEnabled: Bool {
-        didSet { defaults.set(correctionEnabled, forKey: "correctionEnabled") }
-    }
-
-    static let defaultCorrectionEndpoint = "127.0.0.1:8080/holos"
-
-    /// Сервер і модель одним рядком (див. TextCorrector.target)
-    @Published var correctionEndpoint: String {
-        didSet { defaults.set(correctionEndpoint, forKey: "correctionEndpoint") }
-    }
-
     /// Зберігати аудіо й текст кожного диктування на цьому Mac для аналізу помилок (див. Journal)
     @Published var keepJournal: Bool {
         didSet { defaults.set(keepJournal, forKey: "keepJournal") }
@@ -216,11 +204,6 @@ final class Settings: ObservableObject {
 
     var journalDirectory: URL { URL(fileURLWithPath: journalPath, isDirectory: true) }
 
-    /// Підказка для розпізнавання — заодно й словник для моделі, що виправляє
-    var correctionConfig: TextCorrector.Config {
-        TextCorrector.Config(endpoint: correctionEndpoint, vocabulary: prompt)
-    }
-
     private init() {
         triggerKey = TriggerKey(rawValue: defaults.string(forKey: "triggerKey") ?? "") ?? .rightOption
         language = defaults.string(forKey: "language") ?? DictationLanguage.defaultCode
@@ -232,15 +215,14 @@ final class Settings: ObservableObject {
         parakeetModelPath = defaults.string(forKey: "parakeetModelPath") ?? Settings.defaultParakeetModelPath
         prompt = defaults.string(forKey: "prompt") ?? ""
         playSounds = defaults.object(forKey: "playSounds") as? Bool ?? true
-        correctionEnabled = defaults.bool(forKey: "correctionEnabled")
-        correctionEndpoint = defaults.string(forKey: "correctionEndpoint") ?? Settings.defaultCorrectionEndpoint
         keepJournal = defaults.bool(forKey: "keepJournal")
         journalPath = defaults.string(forKey: "journalPath") ?? Journal.defaultDirectory.path
         handsFree = defaults.object(forKey: "handsFree") as? Bool ?? true
         warmUpModel = defaults.bool(forKey: "experimentalWarmUp")
         noFallback = defaults.bool(forKey: "experimentalNoFallback")
         // Налаштування, які прибрано
-        for key in ["keepMicrophoneWarm", "experimentalFastLongPhrases", "correctionServer", "correctionModel"] {
+        for key in ["keepMicrophoneWarm", "experimentalFastLongPhrases", "correctionServer", "correctionModel",
+                    "correctionEnabled", "correctionEndpoint"] {
             defaults.removeObject(forKey: key)
         }
         if let data = defaults.data(forKey: "replacementRules"),

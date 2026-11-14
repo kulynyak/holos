@@ -65,16 +65,6 @@ if let i = CommandLine.arguments.firstIndex(of: "--postprocess"), i + 1 < Comman
                               before: option("--before"), after: option("--after")))
 }
 
-// Виправлення моделлю ШІ на локальному сервері: Holos --correct <текст> [--endpoint 127.0.0.1:8080/holos]
-// Без --endpoint — сервер і модель з налаштувань.
-if let i = CommandLine.arguments.firstIndex(of: "--correct"), i + 1 < CommandLine.arguments.count {
-    var config = Settings.shared.correctionConfig
-    if let j = CommandLine.arguments.firstIndex(of: "--endpoint"), j + 1 < CommandLine.arguments.count {
-        config.endpoint = CommandLine.arguments[j + 1]
-    }
-    exit(SelfTest.correct(CommandLine.arguments[i + 1], config: config))
-}
-
 // Запис із мікрофона без інтерфейсу: Holos --record <секунди> [--microphone <UID>]
 if let i = CommandLine.arguments.firstIndex(of: "--record"), i + 1 < CommandLine.arguments.count,
    let seconds = TimeInterval(CommandLine.arguments[i + 1]) {

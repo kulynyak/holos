@@ -377,20 +377,8 @@ struct RecognitionPane: View {
             }
 
             Section {
-                DescribedToggle(title: "Покращувати текст моделлю ШІ",
-                                description: "Виправляє слова, які розпізнавання почуло не так, і розділові знаки.",
-                                isOn: $settings.correctionEnabled)
-                if settings.correctionEnabled {
-                    TextField("Сервер і модель", text: $settings.correctionEndpoint,
-                              prompt: Text(Settings.defaultCorrectionEndpoint))
-                }
-            } footer: {
-                if settings.correctionEnabled { endpointFootnote }
-            }
-
-            Section {
                 DescribedToggle(title: "Зберігати диктування на цьому Mac",
-                                description: "Holos записує на диск аудіо й текст кожного диктування — до і після моделі ШІ, щоб знайти, які слова розпізнаються не так.",
+                                description: "Holos записує на диск аудіо й текст кожного диктування — до і після замін, щоб знайти, які слова розпізнаються не так.",
                                 isOn: $settings.keepJournal)
                 if settings.keepJournal {
                     LabeledContent("Тека") {
@@ -438,27 +426,7 @@ struct RecognitionPane: View {
     private var isParakeet: Bool { settings.engine == .parakeet }
 
     private var height: CGFloat {
-        let base: CGFloat
-        switch (isParakeet, settings.correctionEnabled) {
-        case (true, false): base = 340
-        case (true, true): base = 400
-        case (false, false): base = 550
-        case (false, true): base = 610
-        }
-        return base + (settings.keepJournal ? 175 : 75)
-    }
-
-    @ViewBuilder
-    private var endpointFootnote: some View {
-        if let target = TextCorrector.target(settings.correctionEndpoint) {
-            if TextCorrector.isLocal(target.url) {
-                Footnote("Сервер на цьому Mac (llama serve, Ollama, LM Studio) і назва моделі на ньому.")
-            } else {
-                Footnote("Лише сервер на цьому Mac — 127.0.0.1 чи localhost.", warning: true)
-            }
-        } else {
-            Footnote("Адреса сервера й назва моделі одним рядком: \(Settings.defaultCorrectionEndpoint)", warning: true)
-        }
+        (isParakeet ? 265 : 475) + (settings.keepJournal ? 175 : 75)
     }
 
     /// Вибір моделі сам перемикає рушій: окремого перемикача рушія немає

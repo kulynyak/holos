@@ -3,13 +3,7 @@ import Combine
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private enum Phase { case idle, recording, transcribing, correcting }
-
-    /// Продиктований текст: що вставили і що розпізнала модель до виправлення
-    private struct Record {
-        let text: String
-        let raw: String
-    }
+    private enum Phase { case idle, recording, transcribing }
 
     private let settings = Settings.shared
     private let status = AppStatus.shared
@@ -19,9 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let parakeet = ParakeetEngine()
     /// Рушій, модель якого зараз завантажено чи вантажиться
     private lazy var engine: SpeechEngine = whisper
-    private let corrector = TextCorrector()
     private let journal = Journal()
-    /// Диктування для журналу (Settings.keepJournal), поки текст розпізнається й виправляється
+    /// Диктування для журналу (Settings.keepJournal), поки текст розпізнається
     private var journalEntry: (entry: Journal.Entry, samples: [Float])?
     private let hotkey = HotkeyMonitor()
     private lazy var overlay = OverlayController()
@@ -46,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var handsFree = false
     private var recordingStartedAt = Date()
     /// Останні розпізнані тексти, найновіший першим. Лише в пам'яті — до виходу з Holos.
-    private var history: [Record] = []
+    private var history: [String] = []
     private let historyLimit = 5
     /// Чому зірвався останній запис; показується в меню до наступної спроби
     private var lastError: String?
@@ -231,8 +224,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         phase = .recording
         overlay.show(.recording)
         playSound("Tink")
-        // Поки людина говорить, сервер устигне завантажити модель, якщо вивантажив її після простою
-        if settings.correctionEnabled { corrector.warmUp(config: settings.correctionConfig) }
         maxDurationTimer = Timer.scheduledTimer(withTimeInterval: maximumDuration, repeats: false) { [weak self] _ in
             self?.hotkey.reset()
             self?.finishRecording()
@@ -334,39 +325,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.overlay.hide()
                     return
                 }
-                if self.settings.correctionEnabled {
-                    self.correct(text)
-                } else {
-                    self.deliver(text, raw: text)
-                }
+                self.deliver(text)
             }
         }
     }
 
-    /// Не встигла модель чи відповіла дивно — вставляємо текст як є: диктування не має зависати
-    private func correct(_ text: String) {
-        phase = .correcting
-        let started = Date()
-        corrector.correct(text, config: settings.correctionConfig) { [weak self] outcome in
-            let seconds = Date().timeIntervalSince(started)
-            self?.journalEntry?.entry.correctionSeconds = seconds
-            switch outcome {
-            case .corrected(let corrected):
-                let change = corrected == text ? "без змін" : "\(text.count) → \(corrected.count) символів"
-                Log.dictation.info("Виправлено за \(seconds, format: .fixed(precision: 2)) с: \(change, privacy: .public)")
-                self?.journalEntry?.entry.correction = corrected == text ? "без змін" : "виправлено"
-                self?.deliver(corrected, raw: text)
-            case .unchanged(let reason):
-                Log.dictation.notice("Без виправлення (\(reason, privacy: .public)) за \(seconds, format: .fixed(precision: 2)) с")
-                self?.journalEntry?.entry.correction = reason
-                self?.deliver(text, raw: text)
-            }
-        }
-    }
-
-    private func deliver(_ text: String, raw: String) {
+    private func deliver(_ text: String) {
         phase = .idle
-        remember(Record(text: text, raw: raw))
+        remember(text)
         TextInserter.insert(text)
         saveJournal(inserted: text)
         overlay.show(.done)
@@ -380,8 +346,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         journal.save(pending.entry, samples: pending.samples, in: settings.journalDirectory)
     }
 
-    private func remember(_ record: Record) {
-        history.insert(record, at: 0)
+    private func remember(_ text: String) {
+        history.insert(text, at: 0)
         if history.count > historyLimit { history.removeLast(history.count - historyLimit) }
     }
 
@@ -438,8 +404,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         historyMenu.addItem(.sectionHeader(title: "Клацніть — скопіювати, з ⌥ — вставити"))
-        for record in history {
-            let text = record.text
+        for text in history {
             let preview = Self.preview(text)
             let copy = NSMenuItem(title: preview, action: #selector(copyRecord(_:)), keyEquivalent: "")
             copy.keyEquivalentModifierMask = []
@@ -450,8 +415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             for item in [copy, insert] {
                 item.target = self
                 item.representedObject = text
-                // Модель виправила — у підказці й те, що було до виправлення
-                item.toolTip = record.raw == text ? text : "\(text)\n\nДо виправлення: \(record.raw)"
+                item.toolTip = text
                 historyMenu.addItem(item)
             }
         }
@@ -550,8 +514,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             text = "Слухаю… Відпустіть \(settings.triggerKey.shortTitle), щоб вставити текст"; tint = .systemRed
         case (.transcribing, _):
             symbol = "ellipsis.circle"; text = "Розпізнаю…"
-        case (.correcting, _):
-            symbol = "ellipsis.circle"; text = "Виправляю…"
         case (.idle, .loading):
             symbol = "hourglass"; text = "Завантажую модель…"
         case (.idle, .failed(let message)):
