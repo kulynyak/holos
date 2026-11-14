@@ -57,7 +57,15 @@ private final class SettingsTabViewController: NSTabViewController {
     required init?(coder: NSCoder) { nil }
 
     private func addPane<Pane: View>(_ title: String, symbol: String, _ pane: Pane) {
-        let controller = NSHostingController(rootView: pane)
+        let index = tabViewItems.count
+        // Вкладка змінила висоту без перемикання (перемикач показав чи сховав рядки, з'явилися дозволи,
+        // вибрано інший рушій). NSHostingController про це не повідомляє: ні preferredContentSizeDidChange(for:),
+        // ні KVO, а сама AppKit підганяла вікно під попередню висоту — увімкнули перемикач, і низ обрізано,
+        // вимкнули — вміст з'їхав униз. Тож сигнал іде зі SwiftUI, а вікно підганяємо, коли оновлення закінчиться.
+        let reporting = pane.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { [weak self] _ in
+            DispatchQueue.main.async { self?.fitWindowIfSelected(index) }
+        }
+        let controller = NSHostingController(rootView: reporting)
         controller.sizingOptions = .preferredContentSize
         controller.title = title
         let item = NSTabViewItem(viewController: controller)
@@ -71,11 +79,9 @@ private final class SettingsTabViewController: NSTabViewController {
         fitWindow(to: tabViewItem?.viewController)
     }
 
-    /// Вкладка змінила висоту без перемикання (з'явилися дозволи, вибрано інший рушій)
-    override func preferredContentSizeDidChange(for viewController: NSViewController) {
-        super.preferredContentSizeDidChange(for: viewController)
-        guard viewController === tabViewItems[selectedTabViewItemIndex].viewController else { return }
-        fitWindow(to: viewController)
+    private func fitWindowIfSelected(_ index: Int) {
+        guard index == selectedTabViewItemIndex else { return }
+        fitWindow(to: tabViewItems[index].viewController)
     }
 
     private func fitWindow(to controller: NSViewController?) {

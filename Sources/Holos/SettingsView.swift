@@ -425,8 +425,9 @@ struct RecognitionPane: View {
 
     private var isParakeet: Bool { settings.engine == .parakeet }
 
+    /// Виміряно на зібраному вікні: менше — низ форми обрізано, більше — порожнеча внизу
     private var height: CGFloat {
-        (isParakeet ? 265 : 475) + (settings.keepJournal ? 175 : 75)
+        (isParakeet ? 353 : 560) + (settings.keepJournal ? 80 : 0)
     }
 
     /// Вибір моделі сам перемикає рушій: окремого перемикача рушія немає
