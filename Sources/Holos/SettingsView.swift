@@ -432,7 +432,8 @@ struct RecognitionPane: View {
     }
 
     private func showJournal() {
-        try? FileManager.default.createDirectory(at: settings.journalDirectory, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: settings.journalDirectory, withIntermediateDirectories: true,
+                                                 attributes: Journal.ownerOnlyDirectory)
         NSWorkspace.shared.open(settings.journalDirectory)
     }
 

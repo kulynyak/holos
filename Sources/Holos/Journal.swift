@@ -42,9 +42,17 @@ final class Journal {
     func save(_ entry: Entry, samples: [Float], in directory: URL) {
         queue.async {
             do {
+                // Голос і тексти — лише для власника: інші користувачі цього Mac не прочитають їх навіть
+                // у теці, відкритій для всіх. Теку, яку вибрав користувач, не чіпаємо — лише ту, що створюємо самі.
+                let manager = FileManager.default
                 let audio = directory.appendingPathComponent("audio", isDirectory: true)
-                try FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
-                try Self.wav(samples).write(to: audio.appendingPathComponent(entry.id + ".wav"))
+                try manager.createDirectory(at: audio, withIntermediateDirectories: true, attributes: Self.ownerOnlyDirectory)
+                // І тека аудіо з давніших версій, де файли ще 644
+                try manager.setAttributes(Self.ownerOnlyDirectory, ofItemAtPath: audio.path)
+                let wav = audio.appendingPathComponent(entry.id + ".wav")
+                guard manager.createFile(atPath: wav.path, contents: Self.wav(samples), attributes: Self.ownerOnlyFile) else {
+                    throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: wav.path])
+                }
                 let encoder = JSONEncoder()
                 encoder.dateEncodingStrategy = .iso8601
                 encoder.outputFormatting = .sortedKeys
@@ -55,8 +63,9 @@ final class Journal {
                     try handle.seekToEnd()
                     try handle.write(contentsOf: line)
                     try handle.close()
-                } else {
-                    try line.write(to: file)
+                    try manager.setAttributes(Self.ownerOnlyFile, ofItemAtPath: file.path)
+                } else if !manager.createFile(atPath: file.path, contents: line, attributes: Self.ownerOnlyFile) {
+                    throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: file.path])
                 }
             } catch {
                 Log.app.error("Журнал диктувань: \(error.localizedDescription, privacy: .public)")
@@ -90,6 +99,10 @@ final class Journal {
         }
         return manager.isUbiquitousItem(at: existing) ? "iCloud" : nil
     }
+
+    /// rwx------ і rw-------: лише власник
+    static let ownerOnlyDirectory: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
+    static let ownerOnlyFile: [FileAttributeKey: Any] = [.posixPermissions: 0o600]
 
     /// Скільки диктувань записано в теці
     static func count(in directory: URL) -> Int {
