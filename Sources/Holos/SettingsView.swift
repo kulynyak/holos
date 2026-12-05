@@ -482,9 +482,11 @@ struct ReplacementsPane: View {
     @State private var selection = Set<ReplacementRule.ID>()
     @State private var sample = ""
 
+    // Без Form: у згрупованій формі вкладений List чи Table не прокручується — SwiftUI вимикає йому
+    // прокрутку, і колесо миші гортає саму форму. Тож таблиця — єдине, що тут прокручується.
     var body: some View {
-        Form {
-            Section {
+        ScrollViewReader { proxy in
+            VStack(alignment: .leading, spacing: 8) {
                 Table(settings.replacementRules, selection: $selection) {
                     TableColumn("Модель пише") { rule in
                         TextField("", text: binding(rule.id, \.from), prompt: Text("пі ейч пі шторм"))
@@ -493,7 +495,8 @@ struct ReplacementsPane: View {
                         TextField("", text: binding(rule.id, \.to), prompt: Text("прибрати"))
                     }
                 }
-                .frame(height: 210)
+                .tableStyle(.bordered(alternatesRowBackgrounds: true))
+                .frame(height: 240)
                 .overlay {
                     if settings.replacementRules.isEmpty {
                         Text("Замін поки немає — натисніть +")
@@ -501,7 +504,7 @@ struct ReplacementsPane: View {
                     }
                 }
                 HStack(spacing: 12) {
-                    Button(action: add) { Image(systemName: "plus") }
+                    Button { add(scrollingWith: proxy) } label: { Image(systemName: "plus") }
                         .help("Додати заміну")
                     Button(action: removeSelected) { Image(systemName: "minus") }
                         .help("Видалити вибрані")
@@ -509,21 +512,32 @@ struct ReplacementsPane: View {
                     Spacer()
                 }
                 .buttonStyle(.borderless)
-            } footer: {
                 Footnote("Holos замінює ці фрази в уже розпізнаному тексті. Регістр не важить, лише цілі слова; «*» — будь-яке закінчення («страйп*» — і «страйпі», і «страйпом»); порожнє «Замінити на» прибирає фразу.")
-            }
 
-            Section {
-                TextField("Перевірити", text: $sample, prompt: Text("відкрий пі ейч пі шторм"))
-                if !sample.isEmpty {
-                    LabeledContent("Вставиться") {
-                        Text(preview).textSelection(.enabled)
+                Divider().padding(.vertical, 6)
+
+                // Рядок «Вставиться» є завжди, щоб вікно не стрибало з першою літерою
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 8) {
+                    GridRow {
+                        Text("Перевірити")
+                        TextField("", text: $sample, prompt: Text("відкрий пі ейч пі шторм"))
+                    }
+                    GridRow {
+                        Text("Вставиться")
+                        // Не більше трьох рядків: інакше вікно росте з кожним рядком довгого тексту
+                        Text(sample.isEmpty ? "—" : preview)
+                            .lineLimit(3)
+                            .truncationMode(.middle)
+                            .help(preview)
+                            .textSelection(.enabled)
+                            .foregroundStyle(sample.isEmpty ? .secondary : .primary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
+            .padding(20)
+            .frame(width: paneWidth)
         }
-        .formStyle(.grouped)
-        .frame(width: paneWidth, height: 410)
     }
 
     private var preview: String {
@@ -531,10 +545,15 @@ struct ReplacementsPane: View {
         return result.isEmpty ? "(нічого — усе прибрано)" : result
     }
 
-    private func add() {
+    /// Нова заміна — внизу, і таблиця прокручується до неї. Одразу scrollTo не діє:
+    /// рядка в таблиці ще немає, тож чекаємо, поки вона оновиться.
+    private func add(scrollingWith proxy: ScrollViewProxy) {
         let rule = ReplacementRule(from: "", to: "")
         settings.replacementRules.append(rule)
         selection = [rule.id]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            withAnimation { proxy.scrollTo(rule.id, anchor: .bottom) }
+        }
     }
 
     private func removeSelected() {
