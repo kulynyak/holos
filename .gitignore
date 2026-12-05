@@ -6,3 +6,6 @@
 # Завантажує scripts/fetch-deps.sh
 /Vendor/
 /Resources/ggml-silero-*.bin
+
+# Список завдань агентів — лише локально
+/TASKS.md
