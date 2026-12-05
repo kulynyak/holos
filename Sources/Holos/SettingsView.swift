@@ -322,6 +322,8 @@ struct RecognitionPane: View {
     @ObservedObject private var status = AppStatus.shared
     @State private var models: [InstalledModel] = []
     @State private var journalCount = 0
+    /// Хмара, з якою синхронізується тека журналу; nil — лише цей Mac
+    @State private var journalCloud: String?
 
     var body: some View {
         Form {
@@ -395,16 +397,27 @@ struct RecognitionPane: View {
                         Button("Показати в Finder", action: showJournal)
                     }
                 }
+            } footer: {
+                if showsCloudWarning, let journalCloud {
+                    Footnote("Тека синхронізується з \(journalCloud): аудіо й тексти диктувань потраплять у хмару. Щоб вони лишалися лише на цьому Mac, виберіть іншу теку.", warning: true)
+                }
             }
         }
         .formStyle(.grouped)
         .frame(width: paneWidth, height: height)
         .onAppear {
             models = InstalledModel.scan()
-            journalCount = Journal.count(in: settings.journalDirectory)
+            refreshJournal()
         }
-        .onChange(of: settings.journalPath) { _, _ in journalCount = Journal.count(in: settings.journalDirectory) }
+        .onChange(of: settings.journalPath) { _, _ in refreshJournal() }
     }
+
+    private func refreshJournal() {
+        journalCount = Journal.count(in: settings.journalDirectory)
+        journalCloud = Journal.cloudService(for: settings.journalDirectory)
+    }
+
+    private var showsCloudWarning: Bool { settings.keepJournal && journalCloud != nil }
 
     private func chooseJournalFolder() {
         let panel = NSOpenPanel()
@@ -427,7 +440,7 @@ struct RecognitionPane: View {
 
     /// Виміряно на зібраному вікні: менше — низ форми обрізано, більше — порожнеча внизу
     private var height: CGFloat {
-        (isParakeet ? 353 : 560) + (settings.keepJournal ? 80 : 0)
+        (isParakeet ? 353 : 560) + (settings.keepJournal ? 80 : 0) + (showsCloudWarning ? 50 : 0)
     }
 
     /// Вибір моделі сам перемикає рушій: окремого перемикача рушія немає

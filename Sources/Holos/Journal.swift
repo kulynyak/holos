@@ -64,6 +64,33 @@ final class Journal {
         }
     }
 
+    /// Хмара, з якою синхронізується тека (iCloud, Dropbox…), — туди потрапить і журнал; nil — лише цей Mac.
+    /// iCloud (зокрема синхронізовані «Документи» й «Робочий стіл») macOS позначає сама,
+    /// решта хмар — теки в ~/Library/CloudStorage або старі теки на кшталт ~/Dropbox.
+    static func cloudService(for directory: URL) -> String? {
+        let manager = FileManager.default
+        let url = directory.standardizedFileURL.resolvingSymlinksInPath()
+        let home = manager.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path
+        let path = url.path
+        let cloudStorage = home + "/Library/CloudStorage/"
+        if path.hasPrefix(cloudStorage) {
+            // Теки там звуться «Постачальник-обліковий запис»: Dropbox-Personal, GoogleDrive-…
+            let folder = path.dropFirst(cloudStorage.count).prefix { $0 != "/" }
+            let provider = String(folder.prefix { $0 != "-" })
+            return ["GoogleDrive": "Google Drive", "iCloudDrive": "iCloud"][provider] ?? (provider.isEmpty ? "хмарою" : provider)
+        }
+        for legacy in ["Dropbox", "Google Drive", "OneDrive", "Box", "pCloud Drive"] {
+            let root = home + "/" + legacy
+            if path == root || path.hasPrefix(root + "/") { return legacy }
+        }
+        // Теки журналу ще може не бути — для iCloud дивимося на найближчу наявну батьківську
+        var existing = url
+        while !manager.fileExists(atPath: existing.path), existing.pathComponents.count > 1 {
+            existing.deleteLastPathComponent()
+        }
+        return manager.isUbiquitousItem(at: existing) ? "iCloud" : nil
+    }
+
     /// Скільки диктувань записано в теці
     static func count(in directory: URL) -> Int {
         guard let data = try? Data(contentsOf: file(in: directory)) else { return 0 }
