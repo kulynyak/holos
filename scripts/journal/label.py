@@ -150,7 +150,29 @@ def handler(store):
         def send_json(self, code, value):
             self.send(code, json.dumps(value, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
+        def own_origins(self):
+            port = self.server.server_address[1]
+            return {"127.0.0.1:%d" % port, "localhost:%d" % port}
+
+        def from_own_page(self):
+            """Чужий сайт може вказати свій домен на 127.0.0.1 (DNS rebinding) і читати журнал зі сторінки
+            в браузері — тоді в Host буде його домен. Зберігати можна лише з нашої сторінки: application/json
+            браузер чужому сайту без дозволу CORS не надішле, а дозволу сервер не дає."""
+            if self.headers.get("Host") not in self.own_origins():
+                return False
+            if self.command == "POST":
+                origin = self.headers.get("Origin")
+                if origin is not None and origin not in {"http://" + o for o in self.own_origins()}:
+                    return False
+                content_type = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip()
+                if content_type != "application/json":
+                    return False
+            return True
+
         def do_GET(self):
+            if not self.from_own_page():
+                self.send_json(403, {"error": "лише для сторінки розмітки на цьому Mac"})
+                return
             path = self.path.split("?", 1)[0]
             if path in ("/", "/index.html"):
                 self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
@@ -167,6 +189,9 @@ def handler(store):
                 self.send_json(404, {"error": "немає такої сторінки"})
 
         def do_POST(self):
+            if not self.from_own_page():
+                self.send_json(403, {"error": "лише для сторінки розмітки на цьому Mac"})
+                return
             if self.path != "/api/save":
                 self.send_json(404, {"error": "немає такої сторінки"})
                 return
