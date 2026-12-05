@@ -5,6 +5,17 @@ import ApplicationServices
 enum TextInserter {
     // Менеджери буфера обміну (Raycast, Maccy, Paste…) не зберігають елементи з цим типом в історії
     private static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+    // …і з цим теж: вміст лишається в буфері, але в історію менеджерів не потрапляє
+    private static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+
+    /// Скопіювати диктування в буфер обміну: лише для цього Mac (без Universal Clipboard на iPhone чи
+    /// інший Mac) і без запису в історію менеджерів буфера обміну
+    static func copy(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
+        pasteboard.setString(text, forType: .string)
+        pasteboard.setData(Data(), forType: concealedType)
+    }
 
     /// Символи перед і після курсора в активному полі; nil — край поля
     struct Surroundings {
