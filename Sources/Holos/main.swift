@@ -93,4 +93,20 @@ let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
+
+// Без рядка меню в застосунку немає меню «Правка», і ⌘C/⌘V/⌘X/⌘A/⌘Z у полях налаштувань не працюють
+let mainMenu = NSMenu()
+let editItem = NSMenuItem()
+mainMenu.addItem(editItem)
+let editMenu = NSMenu(title: "Правка")
+editMenu.addItem(withTitle: "Скасувати", action: Selector(("undo:")), keyEquivalent: "z")
+let redo = editMenu.addItem(withTitle: "Повернути", action: Selector(("redo:")), keyEquivalent: "z")
+redo.keyEquivalentModifierMask = [.command, .shift]
+editMenu.addItem(.separator())
+editMenu.addItem(withTitle: "Вирізати", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+editMenu.addItem(withTitle: "Копіювати", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+editMenu.addItem(withTitle: "Вставити", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+editMenu.addItem(withTitle: "Вибрати все", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+editItem.submenu = editMenu
+app.mainMenu = mainMenu
 app.run()
