@@ -17,6 +17,7 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
     /// Позначені користувачем пропозиції замін (ключ — пара)
     private var accepted = Set<String>()
     private var stack: NSStackView?
+    private var selectAllButton: NSButton?
     private var completion: ((Result?) -> Void)?
 
     struct Atom {
@@ -78,10 +79,10 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         let preview = NSTextField(wrappingLabelWithString: "")
         preview.font = .systemFont(ofSize: 12)
         preview.textColor = .secondaryLabelColor
-        preview.frame = NSRect(x: 16, y: 140, width: 528, height: 58)
+        preview.frame = NSRect(x: 16, y: 142, width: 528, height: 56)
 
         // Список змін, які можна додати в заміни: прокручується, коли їх багато
-        let listScroll = NSScrollView(frame: NSRect(x: 16, y: 52, width: 528, height: 84))
+        let listScroll = NSScrollView(frame: NSRect(x: 16, y: 52, width: 528, height: 66))
         listScroll.hasVerticalScroller = true
         listScroll.drawsBackground = false
         listScroll.borderType = .noBorder
@@ -105,6 +106,12 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
             stack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
         ])
 
+        let selectAll = NSButton(title: "Вибрати все", target: self, action: #selector(selectAllTapped))
+        selectAll.bezelStyle = .inline
+        selectAll.controlSize = .small
+        selectAll.frame = NSRect(x: 444, y: 120, width: 100, height: 18)
+        selectAll.isHidden = true
+
         let hint = NSTextField(labelWithString: "↵ — вставити · ⌥↵ — новий рядок · esc — скасувати")
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
@@ -119,7 +126,7 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         cancel.bezelStyle = .rounded
         cancel.keyEquivalent = "\u{1b}"
 
-        for view in [scroll, preview, listScroll, hint, insert, cancel] { panel.contentView?.addSubview(view) }
+        for view in [scroll, preview, listScroll, selectAll, hint, insert, cancel] { panel.contentView?.addSubview(view) }
 
         let mouse = NSEvent.mouseLocation
         if let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main {
@@ -130,6 +137,7 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         self.textView = textView
         self.preview = preview
         self.stack = stack
+        self.selectAllButton = selectAll
         updatePreview(text)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
@@ -189,6 +197,8 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
             rows[index].canJoinNext = last + 1 < atoms.count && Self.adjacent(atoms[last], atoms[last + 1])
         }
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        selectAllButton?.isHidden = rows.isEmpty
+        selectAllButton?.title = rows.allSatisfy({ accepted.contains(Self.key($0)) }) ? "Зняти все" : "Вибрати все"
         for (index, row) in rows.enumerated() {
             let target = row.to.isEmpty ? "(прибрати)" : "«\(row.to)»"
             let box = NSButton(checkboxWithTitle: "«\(row.from)» → \(target)", target: self, action: #selector(rowToggled(_:)))
@@ -220,6 +230,14 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         guard rows.indices.contains(sender.tag) else { return }
         let key = Self.key(rows[sender.tag])
         if sender.state == .on { accepted.insert(key) } else { accepted.remove(key) }
+        rebuildList()
+    }
+
+    /// Позначити всі пропозиції, а коли вже всі позначені — зняти
+    @objc private func selectAllTapped() {
+        let keys = rows.map(Self.key)
+        if keys.allSatisfy(accepted.contains) { keys.forEach { accepted.remove($0) } } else { accepted.formUnion(keys) }
+        rebuildList()
     }
 
     @objc private func joinTapped(_ sender: NSButton) {
@@ -310,6 +328,7 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         self.panel = nil
         textView = nil
         stack = nil
+        selectAllButton = nil
         preview = nil
         replacements = nil
         panel?.delegate = nil
