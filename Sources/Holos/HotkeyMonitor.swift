@@ -17,7 +17,11 @@ final class HotkeyMonitor {
     var onStart: (() -> Void)?
     var onFinish: (() -> Void)?
     var onCancel: (() -> Void)?
+    /// ⌥ зараз натиснутий (не клавіша диктування): за ним вирішуємо, чи показувати вікно редагування
+    private(set) var optionHeld = false
     var onHandsFree: (() -> Void)?
+    /// ⌃⌥H: відкрити вікно редагування останнього диктування
+    var onEditLast: (() -> Void)?
 
     /// Коротше — це натискання, а не утримання (можливо, перше з подвійного)
     static let tapDuration = 0.3
@@ -71,6 +75,11 @@ final class HotkeyMonitor {
     }
 
     private func handle(_ event: NSEvent) {
+        if event.type == .keyDown, event.keyCode == 4,
+           event.modifierFlags.intersection([.control, .option, .command, .shift]) == [.control, .option] {
+            onEditLast?()
+            return
+        }
         if event.type == .keyDown {
             switch state {
             case .holding, .tapped:
@@ -80,6 +89,11 @@ final class HotkeyMonitor {
             default:
                 break
             }
+            return
+        }
+        // ⌥ — «поправити текст перед вставкою»: запису не скасовує (правий — якщо не він клавіша диктування)
+        if event.keyCode == 58 || (event.keyCode == 61 && key != .rightOption) {
+            optionHeld = event.modifierFlags.contains(.option)
             return
         }
         guard event.keyCode == key.keyCode else {

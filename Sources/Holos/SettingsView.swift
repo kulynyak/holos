@@ -148,6 +148,22 @@ struct GeneralPane: View {
             }
 
             Section {
+                LabeledContent("Під час диктування") {
+                    Text(settings.triggerKey == .rightOption
+                         ? "тримайте лівий ⌥, поки відпускаєте правий ⌥"
+                         : "тримайте ⌥, поки відпускаєте \(settings.triggerKey.shortTitle)")
+                        .foregroundStyle(.secondary)
+                }
+                LabeledContent("Останній текст") {
+                    Text("⌃⌥H").foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Поправити текст перед вставкою")
+            } footer: {
+                Footnote("Відкриється вікно з розпізнаним текстом і списком замін, що спрацюють. ↵ — вставити, ⌥↵ — новий рядок, esc — скасувати. Якщо змінено одне слово, його можна додати в заміни.")
+            }
+
+            Section {
                 Toggle("Запускати під час входу в систему", isOn: $launchAtLogin)
                     .toggleStyle(.switch)
                     .onChange(of: launchAtLogin) { _, enabled in setLaunchAtLogin(enabled) }
@@ -168,7 +184,7 @@ struct GeneralPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: paneWidth, height: needsPermissions ? 560 : 420)
+        .frame(width: paneWidth, height: needsPermissions ? 690 : 550)
     }
 
     private var needsPermissions: Bool {
@@ -495,21 +511,26 @@ struct ReplacementsPane: View {
     @ObservedObject private var settings = Settings.shared
     @State private var selection = Set<ReplacementRule.ID>()
     @State private var sample = ""
+    /// Сортування за колонкою (клік по заголовку). Заміни діють зверху вниз, тож воно змінює й порядок застосування.
+    @State private var sortOrder: [KeyPathComparator<ReplacementRule>] = []
 
     // Без Form: у згрупованій формі вкладений List чи Table не прокручується — SwiftUI вимикає йому
     // прокрутку, і колесо миші гортає саму форму. Тож таблиця — єдине, що тут прокручується.
     var body: some View {
         ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: 8) {
-                Table(settings.replacementRules, selection: $selection) {
-                    TableColumn("Модель пише") { rule in
+                Table(settings.replacementRules, selection: $selection, sortOrder: $sortOrder) {
+                    TableColumn("Модель пише", value: \.from) { rule in
                         TextField("", text: binding(rule.id, \.from), prompt: Text("пі ейч пі шторм"))
                     }
-                    TableColumn("Замінити на") { rule in
+                    TableColumn("Замінити на", value: \.to) { rule in
                         TextField("", text: binding(rule.id, \.to), prompt: Text("прибрати"))
                     }
                 }
                 .tableStyle(.bordered(alternatesRowBackgrounds: true))
+                .onChange(of: sortOrder) { _, order in
+                    settings.replacementRules.sort(using: order)
+                }
                 .frame(height: 240)
                 .overlay {
                     if settings.replacementRules.isEmpty {
@@ -526,6 +547,12 @@ struct ReplacementsPane: View {
                     Spacer()
                 }
                 .buttonStyle(.borderless)
+                if hasDuplicates {
+                    HStack {
+                        Footnote("Є повтори в колонці «Модель пише»: діє лише перша заміна з такою фразою.", warning: true)
+                        Button("Прибрати повтори", action: removeDuplicates)
+                    }
+                }
                 Footnote("Holos замінює ці фрази в уже розпізнаному тексті. Регістр не важить, лише цілі слова; «*» — будь-яке закінчення («страйп*» — і «страйпі», і «страйпом»); порожнє «Замінити на» прибирає фразу.")
 
                 Divider().padding(.vertical, 6)
@@ -568,6 +595,28 @@ struct ReplacementsPane: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             withAnimation { proxy.scrollTo(rule.id, anchor: .bottom) }
         }
+    }
+
+    private static func normalized(_ rule: ReplacementRule) -> String {
+        rule.from.trimmingCharacters(in: .whitespaces).lowercased()
+    }
+
+    private var hasDuplicates: Bool {
+        var seen = Set<String>()
+        return settings.replacementRules.contains { rule in
+            let key = Self.normalized(rule)
+            return !key.isEmpty && !seen.insert(key).inserted
+        }
+    }
+
+    /// Лишає першу заміну з кожної фрази
+    private func removeDuplicates() {
+        var seen = Set<String>()
+        settings.replacementRules.removeAll { rule in
+            let key = Self.normalized(rule)
+            return !key.isEmpty && !seen.insert(key).inserted
+        }
+        selection = []
     }
 
     private func removeSelected() {

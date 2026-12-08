@@ -15,7 +15,7 @@ struct ReplacementRule: Codable, Hashable, Identifiable {
 struct Replacements {
     /// Лише правила з непорожнім `from`
     let rules: [ReplacementRule]
-    private let compiled: [(NSRegularExpression, String)]
+    private let compiled: [(NSRegularExpression, String, ReplacementRule)]
 
     init(_ rules: [ReplacementRule]) {
         self.rules = rules.compactMap { rule in
@@ -32,7 +32,7 @@ struct Replacements {
             // Межі слова — будь-який символ, що не літера й не цифра (\b у ICU не завжди дружить з апострофом)
             let pattern = "(?<![\\p{L}\\p{N}])" + body + "(?![\\p{L}\\p{N}])"
             guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
-            return (regex, NSRegularExpression.escapedTemplate(for: rule.to))
+            return (regex, NSRegularExpression.escapedTemplate(for: rule.to), rule)
         }
     }
 
@@ -46,9 +46,22 @@ struct Replacements {
         }
     }
 
+    /// Правила, що спрацюють на тексті, у порядку застосування (для вікна редагування)
+    func applied(to text: String) -> [ReplacementRule] {
+        var result = text
+        var hits: [ReplacementRule] = []
+        for (regex, template, rule) in compiled {
+            let range = NSRange(result.startIndex..., in: result)
+            guard regex.firstMatch(in: result, range: range) != nil else { continue }
+            hits.append(rule)
+            result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: template)
+        }
+        return hits
+    }
+
     func apply(to text: String) -> String {
         var result = text
-        for (regex, template) in compiled {
+        for (regex, template, _) in compiled {
             result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: template)
         }
         if result != text && rules.contains(where: { $0.to.isEmpty }) {

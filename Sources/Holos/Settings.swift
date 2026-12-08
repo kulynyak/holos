@@ -131,6 +131,18 @@ final class Settings: ObservableObject {
 
     var replacements: Replacements { Replacements(replacementRules) }
 
+    /// Додає заміну нагору списку без повторів: така сама фраза («Модель пише», без урахування регістру)
+    /// вдруге не з'являється — у наявної лише оновлюється «Замінити на».
+    func addRule(from: String, to: String) {
+        let key = from.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !key.isEmpty else { return }
+        if let index = replacementRules.firstIndex(where: { $0.from.trimmingCharacters(in: .whitespaces).lowercased() == key }) {
+            replacementRules[index].to = to
+        } else {
+            replacementRules.insert(ReplacementRule(from: from, to: to), at: 0)
+        }
+    }
+
     /// Запускати Holos знову, якщо він аварійно завершився (див. Watchdog)
     @Published var restartAfterCrash: Bool {
         didSet { defaults.set(restartAfterCrash, forKey: "restartAfterCrash") }

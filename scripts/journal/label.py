@@ -74,6 +74,8 @@ class Store:
 
     def entries(self):
         drafts = {row["id"]: row for row in read_jsonl(self.directory / "drafts.jsonl")}
+        # Виправлення з вікна редагування Holos: пізніше за ідентифікатором перемагає
+        corrections = {row["id"]: row["corrected"] for row in read_jsonl(self.directory / "corrections.jsonl")}
         result = []
         for row in self.journal():
             draft = drafts.get(row["id"], {})
@@ -88,7 +90,7 @@ class Store:
                 "gemma": inserted if row.get("correction") == "виправлено" and inserted != replaced else None,
                 "correction": row.get("correction"),
                 "whisper": draft.get("whisper"),
-                "draft": draft.get("draft"),
+                "draft": draft.get("draft") or corrections.get(row["id"]),
                 "note": draft.get("note") or "",
                 "reference": self.reference.get(row["id"]),
             })

@@ -73,6 +73,26 @@ final class Journal {
         }
     }
 
+    /// Виправлення тексту користувачем (вікно редагування): рядок {id, corrected} у corrections.jsonl
+    func appendCorrection(id: String, text: String, in directory: URL) {
+        queue.async {
+            do {
+                var line = try JSONEncoder().encode(["id": id, "corrected": text])
+                line.append(0x0A)
+                let file = directory.appendingPathComponent("corrections.jsonl")
+                if let handle = try? FileHandle(forWritingTo: file) {
+                    try handle.seekToEnd()
+                    try handle.write(contentsOf: line)
+                    try handle.close()
+                } else if !FileManager.default.createFile(atPath: file.path, contents: line, attributes: Self.ownerOnlyFile) {
+                    throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: file.path])
+                }
+            } catch {
+                Log.app.error("Виправлення в журнал: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
     /// Хмара, з якою синхронізується тека (iCloud, Dropbox…), — туди потрапить і журнал; nil — лише цей Mac.
     /// iCloud (зокрема синхронізовані «Документи» й «Робочий стіл») macOS позначає сама,
     /// решта хмар — теки в ~/Library/CloudStorage або старі теки на кшталт ~/Dropbox.
