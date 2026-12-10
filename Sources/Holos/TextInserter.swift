@@ -21,13 +21,54 @@ enum TextInserter {
     struct Surroundings {
         let before: Character?
         let after: Character?
+        /// Кілька символів перед курсором (до 12): за ними вирішуємо, з якої літери починати
+        var window = ""
     }
+
+    enum Casing { case keep, upper, lower }
 
     /// Після цих символів пробіл перед текстом не потрібен
     private static let openers: Set<Character> = ["(", "[", "{", "«", "„", "/"]
 
     static func insert(_ text: String) {
-        paste(spaced(text, around: surroundings()))
+        paste(prepared(text, around: surroundings()))
+    }
+
+    /// Текст, як він вставиться: перша літера за контекстом і пробіли навколо
+    static func prepared(_ text: String, around: Surroundings?) -> String {
+        spaced(recased(text, around: around), around: around)
+    }
+
+    /// З якої літери починати за текстом перед курсором. Після «.», «?», «!», «…» — з великої; після коми,
+    /// двокрапки, слова чи пробілу всередині речення — з малої; на початку поля й рядка, після відкритої
+    /// дужки чи лапки нічого не міняємо: тоді лишається те, що написала модель.
+    static func casing(after window: String) -> Casing {
+        let closers: Set<Character> = [")", "]", "}", "»", "\"", "”", "’"]
+        let openers: Set<Character> = ["(", "[", "{", "«", "„", "“"]
+        for character in window.reversed() {
+            if character.isNewline { return .keep }
+            if character == " " || character == "\t" || character == "\u{00A0}" || closers.contains(character) { continue }
+            if openers.contains(character) { return .keep }
+            return ".!?…".contains(character) ? .upper : .lower
+        }
+        return .keep
+    }
+
+    /// Змінює регістр першої літери: велика — завжди; мала — лише в «звичайному» слові з великою першою
+    /// літерою (PhpStorm, UAV, iPhone не чіпаємо)
+    static func recased(_ text: String, around: Surroundings?) -> String {
+        guard let around, let index = text.firstIndex(where: \.isLetter) else { return text }
+        let word = text[index...].prefix { !$0.isWhitespace }
+        switch casing(after: around.window) {
+        case .keep:
+            return text
+        case .upper:
+            return text.replacingCharacters(in: index...index, with: text[index].uppercased())
+        case .lower:
+            let rest = word.dropFirst()
+            guard text[index].isUppercase, !rest.contains(where: \.isUppercase) else { return text }
+            return text.replacingCharacters(in: index...index, with: text[index].lowercased())
+        }
     }
 
     /// Пробіли навколо тексту за сусідніми символами: перед текстом — якщо курсор стоїть одразу після
@@ -56,25 +97,32 @@ enum TextInserter {
         guard start >= 0, end <= count else { return nil }
         var before: Character?
         var after: Character?
+        var window = ""
         if start > 0 {
             guard let character = character(in: field, at: start - 1) else { return nil }
             before = character
+            let length = min(12, start)
+            window = string(in: field, location: start - length, length: length) ?? String(character)
         }
         if end < count {
             guard let character = character(in: field, at: end) else { return nil }
             after = character
         }
-        return Surroundings(before: before, after: after)
+        return Surroundings(before: before, after: after, window: window)
     }
 
     private static func character(in field: AXUIElement, at index: Int) -> Character? {
-        var range = CFRange(location: index, length: 1)
+        string(in: field, location: index, length: 1)?.last
+    }
+
+    private static func string(in field: AXUIElement, location: Int, length: Int) -> String? {
+        var range = CFRange(location: location, length: length)
         guard let parameter = AXValueCreate(.cfRange, &range) else { return nil }
         var value: CFTypeRef?
         guard AXUIElementCopyParameterizedAttributeValue(field, kAXStringForRangeParameterizedAttribute as CFString,
                                                          parameter, &value) == .success
         else { return nil }
-        return (value as? String)?.last
+        return value as? String
     }
 
     private static func attribute<T>(_ element: AXUIElement, _ name: String) -> T? {

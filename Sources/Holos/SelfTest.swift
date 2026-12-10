@@ -132,8 +132,10 @@ enum SelfTest {
         func character(_ value: String?) -> Character? { value == "край" ? nil : value?.first }
         let around = before == nil && after == nil
             ? nil
-            : TextInserter.Surroundings(before: character(before ?? "край"), after: character(after ?? "край"))
-        print("Вставиться: «\(TextInserter.spaced(replaced, around: around))»")
+            : TextInserter.Surroundings(before: character(before.map { $0 == "край" ? $0 : String($0.suffix(1)) } ?? "край"),
+                                        after: character(after ?? "край"),
+                                        window: before == "край" ? "" : String((before ?? "").suffix(12)))
+        print("Вставиться: «\(TextInserter.prepared(replaced, around: around))»")
         return 0
     }
 
