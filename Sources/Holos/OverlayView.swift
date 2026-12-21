@@ -11,10 +11,35 @@ final class OverlayModel: ObservableObject {
     private(set) var phaseChangedAt: TimeInterval = 0
 
     // Рівень гучності не @Published: його щокадру читає Canvas, перемальовувати весь SwiftUI не треба
+    var correctionsAvailable = true
+    var previewEnabled = true
+    var preview = ""
+    private var began = 0.0
+    private var lastSound = 0.0
+    private var elapsed = 0
+
+    func seconds(at time: TimeInterval) -> Int {
+        phase == .recording || phase == .handsFree ? max(0, Int(time - began)) : elapsed
+    }
+
+    func quiet(at time: TimeInterval) -> Bool {
+        (phase == .recording || phase == .handsFree) && time - lastSound >= 3
+    }
+
     private var peak = 0.0
     private var peakAt: TimeInterval = 0
 
     func set(_ newPhase: OverlayPhase, at time: TimeInterval = Date.timeIntervalSinceReferenceDate) {
+        if newPhase == .recording {
+            began = time
+            lastSound = time
+            preview = ""
+            elapsed = 0
+            peak = 0
+        } else if phase == .recording || phase == .handsFree {
+            elapsed = seconds(at: time)
+        }
+        if newPhase == .hidden { preview = "" }
         guard newPhase != phase else { return }
         previousPhase = phase
         phaseChangedAt = time
@@ -22,6 +47,7 @@ final class OverlayModel: ObservableObject {
     }
 
     func push(rms: Float, at time: TimeInterval = Date.timeIntervalSinceReferenceDate) {
+        if rms >= 0.003 { lastSound = time }
         let decibels = 20 * log10(max(Double(rms), 1e-6))
         let normalized = min(1, max(0, (decibels + 52) / 40))
         peak = max(normalized, level(at: time))
@@ -72,32 +98,60 @@ struct OverlayPill: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Canvas { context, _ in draw(context) }
-                .frame(width: Self.indicatorSize + Self.gap + Self.barsWidth, height: Self.height)
-            Rectangle().fill(.white.opacity(0.22)).frame(width: 1, height: 20)
-            Button(action: showHistory) {
-                HStack(spacing: 7) {
-                    Text("Історія").font(.system(size: 13, weight: .medium))
-                    if shortcutAvailable {
-                        Text("⌃⇧H")
-                            .font(.system(size: 12, weight: .medium))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+        let seconds = model.seconds(at: time)
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text(String(format: "%d:%02d", seconds / 60, seconds % 60))
+                    .font(.system(size: 13, weight: .medium).monospacedDigit())
+                    .foregroundStyle(seconds >= 165 ? Color.orange : Color.white)
+                Canvas { context, _ in draw(context) }
+                    .frame(width: Self.indicatorSize + Self.gap + Self.barsWidth, height: Self.height)
+                Rectangle().fill(.white.opacity(0.22)).frame(width: 1, height: 20)
+                Button(action: showHistory) {
+                    HStack(spacing: 7) {
+                        Text("Історія").font(.system(size: 13, weight: .medium))
+                        if shortcutAvailable {
+                            Text("⌃⇧H")
+                                .font(.system(size: 12, weight: .medium))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                        }
                     }
+                    .foregroundStyle(.white)
+                    .frame(height: 40)
+                    .contentShape(Rectangle())
                 }
-                .foregroundStyle(.white)
-                .frame(height: 40)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .help("Відкрити історію диктувань")
             }
-            .buttonStyle(.plain)
-            .help("Відкрити останні п’ять диктувань")
+            if model.quiet(at: time) {
+                Label("Тихий звук. Перевірте мікрофон", systemImage: "mic.slash")
+                    .font(.system(size: 12)).foregroundStyle(.orange).frame(height: 34)
+            } else {
+                Text(detail)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.86))
+                    .lineLimit(2).truncationMode(.head)
+                    .frame(width: 296, height: 34, alignment: .leading)
+            }
         }
-        .padding(.horizontal, 14)
-        .frame(width: 264, height: 44)
-        .background(Capsule().fill(LinearGradient(colors: [Color(white: 0.17), Color(white: 0.07)], startPoint: .top, endPoint: .bottom)))
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.13), lineWidth: 0.5))
+        .frame(width: 328, height: 86)
+        .background(shape.fill(LinearGradient(colors: [Color(white: 0.17), Color(white: 0.07)], startPoint: .top, endPoint: .bottom)))
+        .overlay(shape.strokeBorder(Color.white.opacity(0.13), lineWidth: 0.5))
+    }
+
+    private var detail: String {
+        switch model.phase {
+        case .recording, .handsFree:
+            if model.previewEnabled && !model.preview.isEmpty { return model.preview }
+            return model.phase == .handsFree ? "Без утримання · Esc — скасувати" : "Слухаю…"
+        case .transcribing: return "Розпізнаю…"
+        case .done: return model.correctionsAvailable ? "Готово · ⌃⇧R — запропонувати заміни" : "Готово"
+        case .failed: return "Помилка запису · докладніше в меню"
+        case .hidden: return ""
+        }
     }
 
     // MARK: - Малювання

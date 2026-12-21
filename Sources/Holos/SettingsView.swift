@@ -635,3 +635,72 @@ struct ReplacementsPane: View {
         )
     }
 }
+
+struct WorkflowPane: View {
+    @ObservedObject private var settings = Settings.shared
+    @State private var selected = ""
+    @State private var apps: [String: String] = [:]
+
+    private var profile: Binding<AppProfile> {
+        Binding(
+            get: { settings.profiles[selected] ?? AppProfile() },
+            set: { settings.profiles[selected] = $0 })
+    }
+
+    var body: some View {
+        Form {
+            Section("Індикатор") {
+                Picker("Розташування", selection: $settings.overlayPosition) {
+                    ForEach(OverlayPosition.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                DescribedToggle(
+                    title: "Чернетка під час запису",
+                    description: "Останні 8 секунд мовлення. Додатково навантажує Mac.",
+                    isOn: $settings.livePreview)
+            }
+            Section("Керування") {
+                DescribedToggle(
+                    title: "Голосові команди",
+                    description: "Скажіть «Голос, новий абзац», «Голос, видали останнє слово» або «Голос, скасувати». Діє лише на поточне диктування.",
+                    isOn: $settings.voiceCommands)
+                LabeledContent("Пошук в історії", value: "⌃⇧H")
+                LabeledContent("Запропонувати заміни після правок", value: "⌃⇧R")
+            }
+            Section {
+                Picker("Програма", selection: $selected) {
+                    Text("Вибрати програму…").tag("")
+                    ForEach(apps.keys.sorted { (apps[$0] ?? "") < (apps[$1] ?? "") }, id: \.self) { id in
+                        Text(apps[id] ?? id).tag(id)
+                    }
+                }
+                if !selected.isEmpty {
+                    Picker("Мова", selection: profile.language) {
+                        Text("Як у загальних налаштуваннях").tag("")
+                        Text("Автовизначення").tag(DictationLanguage.auto)
+                        ForEach(DictationLanguage.all) { Text($0.name).tag($0.code) }
+                    }
+                    Toggle("Добирати регістр і пробіли за контекстом", isOn: profile.contextual)
+                    Toggle("Прибирати крапку в кінці", isOn: profile.removeFinalPeriod)
+                    Button("Повернути загальні налаштування") { settings.profiles.removeValue(forKey: selected) }
+                        .disabled(settings.profiles[selected] == nil)
+                }
+            } header: {
+                Text("Окремо для програми")
+            } footer: {
+                Footnote("Виберіть запущену програму. Налаштування застосуються на початку наступного диктування.")
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: paneWidth, height: selected.isEmpty ? 510 : 655)
+        .onAppear { refresh() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in refresh() }
+    }
+
+    private func refresh() {
+        var names = settings.profiles.keys.reduce(into: [String: String]()) { $0[$1] = $1 }
+        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+            if let id = app.bundleIdentifier { names[id] = app.localizedName ?? id }
+        }
+        apps = names
+    }
+}

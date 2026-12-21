@@ -70,6 +70,22 @@ final class Settings: ObservableObject {
     }
 
     private let defaults = UserDefaults.standard
+    @Published var livePreview: Bool {
+        didSet { defaults.set(livePreview, forKey: "livePreview") }
+    }
+    @Published var voiceCommands: Bool {
+        didSet { defaults.set(voiceCommands, forKey: "voiceCommands") }
+    }
+    @Published var overlayPosition: OverlayPosition {
+        didSet { defaults.set(overlayPosition.rawValue, forKey: "overlayPosition") }
+    }
+    @Published var profiles: [String: AppProfile] {
+        didSet { defaults.set(try? JSONEncoder().encode(profiles), forKey: "appProfiles") }
+    }
+
+    func profile(for app: NSRunningApplication?) -> AppProfile {
+        app?.bundleIdentifier.flatMap { profiles[$0] } ?? AppProfile()
+    }
 
     @Published var triggerKey: TriggerKey {
         didSet { defaults.set(triggerKey.rawValue, forKey: "triggerKey") }
@@ -217,6 +233,10 @@ final class Settings: ObservableObject {
     var journalDirectory: URL { URL(fileURLWithPath: journalPath, isDirectory: true) }
 
     private init() {
+        livePreview = defaults.object(forKey: "livePreview") as? Bool ?? true
+        voiceCommands = defaults.object(forKey: "voiceCommands") as? Bool ?? true
+        overlayPosition = OverlayPosition(rawValue: defaults.string(forKey: "overlayPosition") ?? "") ?? .caret
+        profiles = defaults.data(forKey: "appProfiles").flatMap { try? JSONDecoder().decode([String: AppProfile].self, from: $0) } ?? [:]
         triggerKey = TriggerKey(rawValue: defaults.string(forKey: "triggerKey") ?? "") ?? .rightOption
         language = defaults.string(forKey: "language") ?? DictationLanguage.defaultCode
         microphoneUID = defaults.string(forKey: "microphoneUID") ?? ""

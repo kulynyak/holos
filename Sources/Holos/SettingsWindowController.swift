@@ -5,7 +5,7 @@ import SwiftUI
 /// вікно підлаштовує висоту під вкладку
 final class SettingsWindowController: NSWindowController {
     enum Tab: Int, CaseIterable {
-        case general, microphone, recognition, replacements
+        case general, microphone, recognition, replacements, workflow
     }
 
     private let tabs = SettingsTabViewController()
@@ -51,6 +51,7 @@ private final class SettingsTabViewController: NSTabViewController {
         addPane("Мікрофон", symbol: "mic", MicrophonePane())
         addPane("Розпізнавання", symbol: "waveform", RecognitionPane())
         addPane("Заміни", symbol: "arrow.triangle.swap", ReplacementsPane())
+        addPane("Поведінка", symbol: "slider.horizontal.3", WorkflowPane())
     }
 
     @available(*, unavailable)

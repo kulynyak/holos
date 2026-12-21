@@ -23,6 +23,8 @@ enum TextInserter {
         let after: Character?
         /// Кілька символів перед курсором (до 12): за ними вирішуємо, з якої літери починати
         var window = ""
+        var span: InsertionSpan?
+        var suffix = ""
     }
 
     enum Casing { case keep, upper, lower }
@@ -30,9 +32,64 @@ enum TextInserter {
     /// Після цих символів пробіл перед текстом не потрібен
     private static let openers: Set<Character> = ["(", "[", "{", "«", "„", "/"]
 
-    static func insert(_ text: String) {
+    private struct Insertion {
+        let field: AXUIElement?
+        let span: InsertionSpan?
+        let text: String
+        let prefix: String
+        let suffix: String
+    }
+
+    private static var last: Insertion?
+
+    static func forget() { last = nil }
+
+    static func insert(_ text: String, contextual: Bool = true) {
         guard !text.isEmpty else { return }
-        paste(prepared(text, around: surroundings()))
+        let field = focusedField(timeout: 0.2)
+        if let field, attribute(field, kAXSubroleAttribute) as String? == kAXSecureTextFieldSubrole {
+            forget()
+            paste(text)
+            return
+        }
+        let around = field.flatMap(surroundings)
+        let output = contextual ? prepared(text, around: around) : text
+        last = Insertion(field: field, span: around?.span, text: output, prefix: around?.window ?? "", suffix: around?.suffix ?? "")
+        paste(output)
+    }
+
+    /// Лише на явну команду. Виділення має пріоритет для редакторів без координат.
+    static func correction() -> (original: String, corrected: String)? {
+        guard let last, let field = focusedField(timeout: 0.15),
+            attribute(field, kAXSubroleAttribute) as String? != kAXSecureTextFieldSubrole
+        else { return nil }
+        let text: String
+        if let selected: String = attribute(field, kAXSelectedTextAttribute), !selected.isEmpty {
+            guard selected.utf16.count <= 8000 else { return nil }
+            text = selected
+        } else if let selection: AXValue = attribute(field, kAXSelectedTextRangeAttribute),
+            let selected = selectedRange(selection), selected.length > 0
+        {
+            guard selected.length <= 8000, let value = string(in: field, location: selected.location, length: selected.length) else { return nil }
+            text = value
+        } else {
+            guard let original = last.field, CFEqual(field, original), let span = last.span,
+                let count: Int = attribute(field, kAXNumberOfCharactersAttribute),
+                let length = span.correctedLength(count: count),
+                span.start >= last.prefix.utf16.count,
+                last.prefix.isEmpty || string(in: field, location: span.start - last.prefix.utf16.count, length: last.prefix.utf16.count) == last.prefix,
+                last.suffix.isEmpty || string(in: field, location: span.start + length, length: last.suffix.utf16.count) == last.suffix,
+                let value = string(in: field, location: span.start, length: length)
+            else { return nil }
+            text = value
+        }
+        return (last.text.trimmingCharacters(in: .whitespacesAndNewlines), text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private static func selectedRange(_ value: AXValue) -> CFRange? {
+        var range = CFRange()
+        guard AXValueGetValue(value, .cfRange, &range), range.location >= 0, range.length >= 0 else { return nil }
+        return range
     }
 
     /// Текст, як він вставиться: перша літера за контекстом і пробіли навколо
@@ -121,16 +178,15 @@ enum TextInserter {
         return CGRect(origin: point, size: size)
     }
 
-    private static func surroundings() -> Surroundings? {
-        guard let field = focusedField(timeout: 0.2) else { return nil }
+    private static func surroundings(_ field: AXUIElement) -> Surroundings? {
         guard let rangeValue: AXValue = attribute(field, kAXSelectedTextRangeAttribute),
               let count: Int = attribute(field, kAXNumberOfCharactersAttribute)
         else { return nil }
-        var selection = CFRange()
-        guard AXValueGetValue(rangeValue, .cfRange, &selection) else { return nil }
-
-        let start = selection.location, end = selection.location + selection.length
-        guard start >= 0, end <= count else { return nil }
+        guard let selection = selectedRange(rangeValue),
+            let span = InsertionSpan(count: count, location: selection.location, length: selection.length)
+        else { return nil }
+        let start = span.start
+        let end = count - span.suffixLength
         var before: Character?
         var after: Character?
         var window = ""
@@ -144,7 +200,8 @@ enum TextInserter {
             guard let character = character(in: field, at: end) else { return nil }
             after = character
         }
-        return Surroundings(before: before, after: after, window: window)
+        let suffix = end < count ? string(in: field, location: end, length: min(12, count - end)) : ""
+        return Surroundings(before: before, after: after, window: window, span: suffix == nil ? nil : span, suffix: suffix ?? "")
     }
 
     private static func character(in field: AXUIElement, at index: Int) -> Character? {

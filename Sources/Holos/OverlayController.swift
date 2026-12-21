@@ -14,7 +14,7 @@ final class OverlayController {
 
     init(shortcutAvailable: Bool, showHistory: @escaping () -> Void) {
         panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 264, height: 44),
+            contentRect: NSRect(x: 0, y: 0, width: 328, height: 86),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -33,6 +33,11 @@ final class OverlayController {
         guard needsPosition else { return }
         placement += 1
         let request = placement
+        if Settings.shared.overlayPosition != .caret {
+            position(nil)
+            panel.orderFrontRegardless()
+            return
+        }
         // Чужа програма може не відповідати. Не затримуємо обробку клавіш.
         lookup.async { [weak self] in
             let bounds = TextInserter.insertionBounds()
@@ -85,6 +90,10 @@ final class OverlayController {
         }
         let center = CGPoint(x: anchor.midX, y: anchor.midY)
         let screen = screens.first { $0.frame.contains(center) } ?? NSScreen.main ?? primary
+        if Settings.shared.overlayPosition == .bottom {
+            panel.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - panel.frame.width / 2, y: screen.visibleFrame.minY + 12))
+            return
+        }
         panel.setFrameOrigin(Self.origin(near: anchor, size: panel.frame.size, in: screen.visibleFrame.insetBy(dx: 4, dy: 4)))
     }
 }

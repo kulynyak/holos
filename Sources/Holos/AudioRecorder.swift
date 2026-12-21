@@ -113,6 +113,10 @@ final class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegat
         }
     }
 
+    func recentAudio() -> [Float] {
+        lock.withLock { Array(samples.suffix(Int(Self.sampleRate * 8))) }
+    }
+
     /// Зупиняє запис і віддає записані семпли в головний потік
     func stop(_ completion: @escaping ([Float]) -> Void) {
         isRecording = false

@@ -34,8 +34,8 @@ final class DictationTests: XCTestCase {
 
     func testClearingHistoryAlsoForgetsOriginal() {
         var history = DictationHistory()
-        for i in 1...6 { history.recognized("оригінал", text: String(i)) }
-        XCTAssertEqual(history.items, ["6", "5", "4", "3", "2"])
+        for i in 1...31 { history.recognized("оригінал", text: String(i)) }
+        XCTAssertEqual(history.items, (2...31).reversed().map(String.init))
         history.clear()
         history.correct("запізніле виправлення")
         XCTAssertNil(history.raw)

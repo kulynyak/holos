@@ -211,8 +211,10 @@ enum SelfTest {
         ]
         let rows = frames.map { label, phases, changedAt, rms, time -> (String, OverlayModel, TimeInterval) in
             let model = OverlayModel()
-            phases.forEach { model.set($0, at: changedAt) }
+            model.set(.recording, at: changedAt - 10)
+            for phase in phases where phase != .recording { model.set(phase, at: changedAt) }
             if let rms { model.push(rms: rms, at: 0) }
+            if label == "Запис — інший момент" { model.preview = "Підготуймо короткий план на завтра." }
             return (label, model, time)
         }
         let sheet = VStack(alignment: .leading, spacing: 14) {

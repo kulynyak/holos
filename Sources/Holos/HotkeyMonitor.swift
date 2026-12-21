@@ -182,14 +182,17 @@ final class HotkeyMonitor {
     }
 }
 
-/// Реєстрація окремого сполучення не передає ⌃⇧H програмі, у якій набирають текст.
-final class HistoryShortcut {
+/// Реєстрація окремого сполучення не передає його програмі, у якій набирають текст.
+final class GlobalShortcut {
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private var action: (() -> Void)?
     var available: Bool { hotKey != nil }
 
-    func register(_ action: @escaping () -> Void) {
+    private var identifier: UInt32 = 0
+
+    func register(letter: UInt32, _ action: @escaping () -> Void) {
+        identifier = letter
         self.action = action
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let target = GetApplicationEventTarget()
@@ -202,15 +205,16 @@ final class HistoryShortcut {
                     GetEventParameter(
                         event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                         nil, MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr,
-                    id.signature == 0x484F_4C53, id.id == 1
+                    id.signature == 0x484F_4C53
                 else { return OSStatus(eventNotHandledErr) }
-                let shortcut = Unmanaged<HistoryShortcut>.fromOpaque(context).takeUnretainedValue()
+                let shortcut = Unmanaged<GlobalShortcut>.fromOpaque(context).takeUnretainedValue()
+                guard id.id == shortcut.identifier else { return OSStatus(eventNotHandledErr) }
                 DispatchQueue.main.async { shortcut.action?() }
                 return noErr
             }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler)
         guard result == noErr else { return }
-        let id = EventHotKeyID(signature: 0x484F_4C53, id: 1)
-        RegisterEventHotKey(UInt32(kVK_ANSI_H), UInt32(controlKey | shiftKey), id, target, 0, &hotKey)
+        let id = EventHotKeyID(signature: 0x484F_4C53, id: letter)
+        RegisterEventHotKey(letter, UInt32(controlKey | shiftKey), id, target, 0, &hotKey)
     }
 
     deinit {

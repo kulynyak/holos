@@ -8,6 +8,9 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
     private var preview: NSTextField?
     private var replacements: (() -> Replacements)?
     private var original = ""
+    private var memory = CorrectionMemory()
+
+    func clearMemory() { memory = CorrectionMemory() }
     /// Найдрібніші зміни слів із позицій у тексті; сусідні користувач може з'єднати в одну заміну
     private var atoms: [Atom] = []
     /// Рядки списку: одна заміна або кілька з'єднаних сусідніх
@@ -39,7 +42,7 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
     }
 
     /// `completion` отримує результат або nil, якщо вікно скасовано
-    func show(_ text: String, replacements: @escaping () -> Replacements, completion: @escaping (Result?) -> Void) {
+    func show(_ text: String, corrected: String? = nil, replacements: @escaping () -> Replacements, completion: @escaping (Result?) -> Void) {
         finish(nil)
         self.replacements = replacements
         self.completion = completion
@@ -51,7 +54,7 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
 
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 356),
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        panel.title = "Поправте текст перед вставкою"
+        panel.title = corrected == nil ? "Поправте текст перед вставкою" : "Які заміни запам’ятати?"
         panel.level = .floating
         panel.isReleasedWhenClosed = false
         panel.delegate = self
@@ -72,8 +75,9 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         textView.isVerticallyResizable = true
         textView.textContainer?.widthTracksTextView = true
         textView.delegate = self
-        textView.string = text
-        textView.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+        textView.string = corrected ?? text
+        textView.isEditable = corrected == nil
+        textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
         scroll.documentView = textView
 
         let preview = NSTextField(wrappingLabelWithString: "")
@@ -113,11 +117,13 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         selectAll.isHidden = true
 
         let hint = NSTextField(labelWithString: "↵ — вставити · ⌥↵ — новий рядок · esc — скасувати")
+        if corrected != nil { hint.stringValue = "Текст у програмі не зміниться" }
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
         hint.frame = NSRect(x: 16, y: 22, width: 310, height: 16)
 
         let insert = NSButton(title: "Вставити", target: self, action: #selector(insertPressed))
+        if corrected != nil { insert.title = "Зберегти" }
         insert.frame = NSRect(x: 444, y: 16, width: 100, height: 28)
         insert.bezelStyle = .rounded
         insert.keyEquivalent = "\r"
@@ -138,7 +144,16 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         self.preview = preview
         self.stack = stack
         self.selectAllButton = selectAll
-        updatePreview(text)
+        if let corrected {
+            atoms = Self.wordChanges(from: text, to: corrected)
+            preview.stringValue =
+                atoms.isEmpty
+                ? "Змін у словах не знайдено. Заміни не додаватимуться."
+                : "Позначте потрібні заміни. Решту Holos не додасть. Зірочка ★ позначає повторну правку."
+            rebuildList()
+        } else {
+            updatePreview(text)
+        }
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(textView)
@@ -202,6 +217,10 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         for (index, row) in rows.enumerated() {
             let target = row.to.isEmpty ? "(прибрати)" : "«\(row.to)»"
             let box = NSButton(checkboxWithTitle: "«\(row.from)» → \(target)", target: self, action: #selector(rowToggled(_:)))
+            if memory.repeated(row.from, row.to) {
+                box.title = "★ " + box.title
+                box.toolTip = "Ви вже виправляли цю фразу раніше"
+            }
             box.tag = index
             box.state = accepted.contains(Self.key(row)) ? .on : .off
             box.lineBreakMode = .byTruncatingTail
@@ -278,10 +297,13 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         }
         let a = words(old), b = words(new)
         let n = a.count, m = b.count
+        guard n <= 1200, m <= 1200 else { return [] }
+        let left = a.map { $0.lowercased() }
+        let right = b.map { $0.lowercased() }
         var lcs = Array(repeating: Array(repeating: 0, count: m + 1), count: n + 1)
         for i in stride(from: n - 1, through: 0, by: -1) {
             for j in stride(from: m - 1, through: 0, by: -1) {
-                lcs[i][j] = a[i].lowercased() == b[j].lowercased() ? lcs[i + 1][j + 1] + 1 : max(lcs[i + 1][j], lcs[i][j + 1])
+                lcs[i][j] = left[i] == right[j] ? lcs[i + 1][j + 1] + 1 : max(lcs[i + 1][j], lcs[i][j + 1])
             }
         }
         var result: [Atom] = []
@@ -304,8 +326,11 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         }
         var i = 0, j = 0
         while i < n || j < m {
-            if i < n, j < m, a[i].lowercased() == b[j].lowercased() {
+            if i < n, j < m, left[i] == right[j] {
                 flush(i, j)
+                if a[i] != b[j] {
+                    result.append(Atom(aStart: i, aEnd: i + 1, bStart: j, bEnd: j + 1, from: left[i], to: b[j]))
+                }
                 i += 1; j += 1
                 runA = i; runB = j
             } else if j >= m || (i < n && lcs[i + 1][j] >= lcs[i][j + 1]) {
@@ -323,6 +348,7 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
     private func finish(_ text: String?) {
         guard let completion else { return }
         let rules = rows.filter { accepted.contains(Self.key($0)) }.map { (from: $0.from, to: $0.to) }
+        if text != nil { memory.remember(atoms) }
         self.completion = nil
         original = ""
         atoms = []
