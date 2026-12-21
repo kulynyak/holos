@@ -37,11 +37,13 @@ final class OverlayModel: ObservableObject {
 /// Пігулка, що анімується в часі
 struct OverlayView: View {
     @ObservedObject var model: OverlayModel
+    let showHistory: () -> Void
+    let shortcutAvailable: Bool
 
     var body: some View {
         let hidden = model.phase == .hidden
         TimelineView(.animation(minimumInterval: nil, paused: hidden)) { context in
-            OverlayPill(model: model, time: context.date.timeIntervalSinceReferenceDate)
+            OverlayPill(model: model, time: context.date.timeIntervalSinceReferenceDate, showHistory: showHistory, shortcutAvailable: shortcutAvailable)
         }
         .scaleEffect(hidden ? 0.6 : 1)
         .opacity(hidden ? 0 : 1)
@@ -54,6 +56,8 @@ struct OverlayView: View {
 struct OverlayPill: View {
     let model: OverlayModel
     let time: TimeInterval
+    var showHistory: () -> Void = {}
+    var shortcutAvailable = true
 
     private static let barCount = 13
     private static let barWidth: CGFloat = 3
@@ -68,15 +72,32 @@ struct OverlayPill: View {
     }
 
     var body: some View {
-        Canvas { context, _ in draw(context) }
-            .frame(width: Self.indicatorSize + Self.gap + Self.barsWidth, height: Self.height)
-            .padding(.horizontal, 14)
-            .frame(height: 36)
-            .background(
-                Capsule().fill(LinearGradient(colors: [Color(white: 0.17), Color(white: 0.07)], startPoint: .top, endPoint: .bottom))
-            )
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.13), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
+        HStack(spacing: 10) {
+            Canvas { context, _ in draw(context) }
+                .frame(width: Self.indicatorSize + Self.gap + Self.barsWidth, height: Self.height)
+            Rectangle().fill(.white.opacity(0.22)).frame(width: 1, height: 20)
+            Button(action: showHistory) {
+                HStack(spacing: 7) {
+                    Text("Історія").font(.system(size: 13, weight: .medium))
+                    if shortcutAvailable {
+                        Text("⌃⇧H")
+                            .font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                    }
+                }
+                .foregroundStyle(.white)
+                .frame(height: 40)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Відкрити останні п’ять диктувань")
+        }
+        .padding(.horizontal, 14)
+        .frame(width: 264, height: 44)
+        .background(Capsule().fill(LinearGradient(colors: [Color(white: 0.17), Color(white: 0.07)], startPoint: .top, endPoint: .bottom)))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.13), lineWidth: 0.5))
     }
 
     // MARK: - Малювання

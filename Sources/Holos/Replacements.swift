@@ -29,8 +29,10 @@ struct Replacements {
             let body = rule.from.components(separatedBy: "*")
                 .map { NSRegularExpression.escapedPattern(for: $0) }
                 .joined(separator: "[\\p{L}\\p{M}'’ʼ]*")
-            // Межі слова — будь-який символ, що не літера й не цифра (\b у ICU не завжди дружить з апострофом)
-            let pattern = "(?<![\\p{L}\\p{N}])" + body + "(?![\\p{L}\\p{N}])"
+            // Апостроф між літерами належить слову, а лапки навколо слова — ні.
+            let left = #"(?<![\p{L}\p{M}\p{N}])(?<![\p{L}\p{M}]['’])"#
+            let right = #"(?![\p{L}\p{M}\p{N}])(?!['’]\p{L})"#
+            let pattern = left + body + right
             guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
             return (regex, NSRegularExpression.escapedTemplate(for: rule.to), rule)
         }
@@ -61,10 +63,13 @@ struct Replacements {
 
     func apply(to text: String) -> String {
         var result = text
-        for (regex, template, _) in compiled {
+        var removed = false
+        for (regex, template, rule) in compiled {
+            let previous = result
             result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: template)
+            if rule.to.isEmpty && result != previous { removed = true }
         }
-        if result != text && rules.contains(where: { $0.to.isEmpty }) {
+        if removed {
             result = Self.tidy(result, capitalized: text.first?.isUppercase == true)
         }
         return result

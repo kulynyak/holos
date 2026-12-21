@@ -17,12 +17,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let editPanel = EditPanel()
     /// Лівий ⌥ був натиснутий, коли запис закінчився: перед вставкою показати вікно редагування
     private var editRequested = false
-    /// Останнє диктування для вікна редагування (⌃⌥H): що розпізнала модель і id у журналі
-    private var lastDictation: (raw: String, journalID: String?)?
-    /// Диктування для журналу (Settings.keepJournal), поки текст розпізнається
+    private var history = DictationHistory()
+    private var journalSession = Journal.Session()
     private var journalEntry: (entry: Journal.Entry, samples: [Float])?
     private let hotkey = HotkeyMonitor()
-    private lazy var overlay = OverlayController()
+    private let historyShortcut = HistoryShortcut()
+    private var openHistory: NSMenu?
+    private lazy var overlay = OverlayController(shortcutAvailable: historyShortcut.available) { [weak self] in
+        self?.showHistory()
+    }
     /// Уся робота з whisper — лише в цій черзі
     private let work = DispatchQueue(label: "holos.whisper", qos: .userInitiated)
 
@@ -43,9 +46,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Поточний запис іде без утримання клавіші
     private var handsFree = false
     private var recordingStartedAt = Date()
-    /// Останні розпізнані тексти, найновіший першим. Лише в пам'яті — до виходу з Holos.
-    private var history: [String] = []
-    private let historyLimit = 5
     /// Чому зірвався останній запис; показується в меню до наступної спроби
     private var lastError: String?
     /// Повідомлення в меню до наступного диктування (наприклад, про перезапуск після збою)
@@ -79,7 +79,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkey.onCancel = { [weak self] in self?.cancelRecording() }
         hotkey.onHandsFree = { [weak self] in self?.enterHandsFree() }
         hotkey.onEditLast = { [weak self] in self?.editLastDictation() }
+        historyShortcut.register { [weak self] in self?.showHistory() }
         hotkey.start()
+
+        // Вимкнення журналу чи зміна теки скасовує також незавершені записи й правки.
+        settings.$keepJournal.combineLatest(settings.$journalPath)
+            .removeDuplicates { $0.0 == $1.0 && $0.1 == $1.1 }
+            .sink { [weak self] enabled, path in
+                self?.journalSession.configure(enabled: enabled, path: path)
+                self?.journalEntry = nil
+            }.store(in: &cancellables)
 
         settings.$handsFree.dropFirst().sink { [weak self] enabled in
             self?.hotkey.handsFreeEnabled = enabled
@@ -225,15 +234,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         notice = nil
         handsFree = false
         // Мікрофон відкривається у фоні: клавіша й анімація не чекають на нього
+        journalSession.beginRecording()
         recorder.start(deviceUID: settings.microphoneUID, gains: settings.microphoneGains)
         recordingStartedAt = Date()
         phase = .recording
         overlay.show(.recording)
         playSound("Tink")
-        maxDurationTimer = Timer.scheduledTimer(withTimeInterval: maximumDuration, repeats: false) { [weak self] _ in
+        maxDurationTimer = Timer(timeInterval: maximumDuration, repeats: false) { [weak self] _ in
             self?.hotkey.reset()
             self?.finishRecording()
         }
+        if let maxDurationTimer { RunLoop.main.add(maxDurationTimer, forMode: .common) }
     }
 
     private func enterHandsFree() {
@@ -245,6 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func cancelRecording() {
         guard phase == .recording else { return }
+        openHistory?.cancelTracking()
         maxDurationTimer?.invalidate()
         recorder.stop { _ in }
         phase = .idle
@@ -254,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Мікрофон не відкрився або замовк посеред запису — кажемо про це, а не мовчимо
     private func recordingFailed(_ message: String) {
         guard phase == .recording else { return }
+        openHistory?.cancelTracking()
         maxDurationTimer?.invalidate()
         hotkey.reset()
         recorder.stop { _ in }
@@ -271,11 +284,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func finishRecording() {
         guard phase == .recording else { return }
+        openHistory?.cancelTracking()
         maxDurationTimer?.invalidate()
-        // 0x20 і 0x40 — біти лівого й правого ⌥ (NX_DEVICELALTKEYMASK, NX_DEVICERALTKEYMASK).
-        // Правий ⌥ може бути клавішею диктування — тоді рахується лише лівий.
-        let optionBits: UInt = settings.triggerKey == .rightOption ? 0x20 : 0x60
-        editRequested = hotkey.optionHeld || NSEvent.modifierFlags.rawValue & optionBits != 0
+        editRequested = hotkey.optionHeld || hotkey.editModifierHeld(NSEvent.modifierFlags)
         Log.dictation.info("Завершення запису, ⌥ для редагування: \(self.editRequested, privacy: .public)")
         let duration = Date().timeIntervalSince(recordingStartedAt)
         // Поки дописується хвіст і сесія віддає семпли, нового запису не починаємо
@@ -313,7 +324,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let options = settings.transcriberOptions
         let seconds = Double(samples.count) / AudioRecorder.sampleRate
         let started = Date()
-        let keepJournal = settings.keepJournal
         let engineName = settings.engine.rawValue
         let modelName = InstalledModel.title(for: (settings.activeModelPath as NSString).lastPathComponent)
         work.async { [weak self, engine] in
@@ -322,10 +332,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let recognizeSeconds = Date().timeIntervalSince(started)
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.openHistory?.cancelTracking()
                 Log.dictation.info("Розпізнано \(seconds, format: .fixed(precision: 1)) с аудіо за \(recognizeSeconds, format: .fixed(precision: 1)) с: \(text.count) символів")
-                if !raw.isEmpty { self.lastDictation = (raw, keepJournal ? Journal.id(for: started) : nil) }
-                if keepJournal {
-                    let entry = Journal.Entry(id: Journal.id(for: started), date: started, audioSeconds: seconds,
+                if !raw.isEmpty { self.history.recognized(raw, text: text) }
+                if let journalID = self.journalSession.entryID(at: started, hasText: !raw.isEmpty) {
+                    let entry = Journal.Entry(
+                        id: journalID, date: started, audioSeconds: seconds,
                                               engine: engineName, model: modelName, language: language,
                                               recognizeSeconds: recognizeSeconds, recognized: raw, replaced: text)
                     self.journalEntry = (entry, samples)
@@ -343,7 +355,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func deliver(_ text: String, raw: String) {
-        remember(text)
         guard editRequested else {
             phase = .idle
             TextInserter.insert(text)
@@ -355,21 +366,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         editRequested = false
         overlay.hide()
         // Поки вікно відкрите, нового запису не починаємо: журнал і буфер тексту одні
-        edit(raw, journalID: lastDictation?.journalID) { [weak self] inserted in
+        edit(raw) { [weak self] inserted in
             self?.saveJournal(inserted: inserted)
         }
     }
 
     /// ⌃⌥H: вікно редагування останнього диктування, результат — в активне поле
     private func editLastDictation() {
-        guard phase == .idle, let last = lastDictation else { NSSound.beep(); return }
+        guard phase == .idle, let last = history.raw else {
+            NSSound.beep()
+            return
+        }
         phase = .transcribing
-        edit(last.raw, journalID: last.journalID) { _ in }
+        edit(last) { _ in }
     }
 
     /// Вікно редагування розпізнаного тексту. Після «Вставити» заміни застосовуються до виправленого тексту,
     /// результат вставляється в програму, що була активна до вікна; `finished` отримує вставлений текст ("" — скасовано).
-    private func edit(_ raw: String, journalID: String?, finished: @escaping (String) -> Void) {
+    private func edit(_ raw: String, finished: @escaping (String) -> Void) {
         let target = NSWorkspace.shared.frontmostApplication
         editPanel.show(raw, replacements: { [settings] in settings.replacements }) { [weak self] result in
             guard let self else { return }
@@ -382,10 +396,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.settings.addRule(from: rule.from, to: rule.to)
             }
             let inserted = self.settings.replacements.apply(to: result.text.trimmingCharacters(in: .whitespacesAndNewlines))
-            if result.text != raw, let journalID {
-                self.journal.appendCorrection(id: journalID, text: result.text, in: self.settings.journalDirectory)
+            if result.text != raw, let journalID = self.journalSession.lastID,
+                let directory = self.journalSession.recordingDirectory
+            {
+                self.journal.appendCorrection(id: journalID, text: result.text, in: directory)
             }
-            if !self.history.isEmpty { self.history[0] = inserted }
+            guard !inserted.isEmpty else {
+                self.phase = .idle
+                finished("")
+                return
+            }
+            self.history.correct(inserted)
             target?.activate()
             // Дати системі повернути фокус у поле, перш ніж вставляти
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
@@ -399,15 +420,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func saveJournal(inserted: String) {
-        guard var pending = journalEntry else { return }
+        guard var pending = journalEntry, let directory = journalSession.recordingDirectory else { return }
         journalEntry = nil
         pending.entry.inserted = inserted
-        journal.save(pending.entry, samples: pending.samples, in: settings.journalDirectory)
-    }
-
-    private func remember(_ text: String) {
-        history.insert(text, at: 0)
-        if history.count > historyLimit { history.removeLast(history.count - historyLimit) }
+        journal.save(pending.entry, samples: pending.samples, in: directory)
     }
 
     private func playSound(_ name: String) {
@@ -448,22 +464,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// а мову чи клавішу — змінити у вікні налаштувань
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === statusItem.menu else { return }
-        fillHistoryMenu()
+        fillHistoryMenu(historyMenu)
         fillMicrophoneMenu()
         fillLanguageMenu()
         fillTriggerKeyMenu()
     }
 
-    private func fillHistoryMenu() {
+    private func showHistory() {
+        guard openHistory == nil else { return }
+        let menu = NSMenu()
+        fillHistoryMenu(menu)
+        openHistory = menu
+        var releaseCheck: Timer?
+        if phase == .recording && !handsFree {
+            let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+                self?.hotkey.checkReleaseDuringMenu()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            releaseCheck = timer
+        }
+        defer {
+            releaseCheck?.invalidate()
+            openHistory = nil
+        }
+        menu.popUp(positioning: nil, at: overlay.menuPoint ?? NSEvent.mouseLocation, in: nil)
+    }
+
+    private func fillHistoryMenu(_ historyMenu: NSMenu) {
         historyMenu.removeAllItems()
-        guard !history.isEmpty else {
+        guard !history.items.isEmpty else {
             let empty = NSMenuItem(title: "Поки що нічого не продиктовано", action: nil, keyEquivalent: "")
             empty.isEnabled = false
             historyMenu.addItem(empty)
             return
         }
-        historyMenu.addItem(.sectionHeader(title: "Клацніть — скопіювати, з ⌥ — вставити"))
-        for text in history {
+        let canInsert = phase == .idle
+        let hint = canInsert ? "Клацніть — скопіювати, з ⌥ — вставити" : "Клацніть — скопіювати"
+        historyMenu.addItem(.sectionHeader(title: hint))
+        for text in history.items {
             let preview = Self.preview(text)
             let copy = NSMenuItem(title: preview, action: #selector(copyRecord(_:)), keyEquivalent: "")
             copy.keyEquivalentModifierMask = []
@@ -471,13 +509,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let insert = NSMenuItem(title: "Вставити: \(preview)", action: #selector(insertRecord(_:)), keyEquivalent: "")
             insert.keyEquivalentModifierMask = .option
             insert.isAlternate = true
-            for item in [copy, insert] {
+            for item in canInsert ? [copy, insert] : [copy] {
                 item.target = self
                 item.representedObject = text
                 item.toolTip = text
                 historyMenu.addItem(item)
             }
         }
+        guard canInsert else { return }
         historyMenu.addItem(.separator())
         let clear = NSMenuItem(title: "Очистити", action: #selector(clearHistory), keyEquivalent: "")
         clear.target = self
@@ -628,7 +667,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func clearHistory() {
-        history.removeAll()
+        history.clear()
+        historyMenu.removeAllItems()
     }
 
     @objc private func toggleHandsFree() {
@@ -651,5 +691,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openSettings() {
         settingsWindow.show()
+    }
+}
+
+/// Останній оригінал і п’ять результатів у меню існують лише в пам’яті.
+struct DictationHistory {
+    private(set) var raw: String?
+    private(set) var items: [String] = []
+    private var hasMenuItem = false
+
+    mutating func recognized(_ original: String, text: String) {
+        raw = original
+        hasMenuItem = !text.isEmpty
+        if hasMenuItem {
+            items.insert(text, at: 0)
+            if items.count > 5 { items.removeLast() }
+        }
+    }
+
+    mutating func correct(_ text: String) {
+        guard let raw else { return }
+        if hasMenuItem {
+            items[0] = text
+        } else {
+            recognized(raw, text: text)
+        }
+    }
+
+    mutating func clear() {
+        self = DictationHistory()
     }
 }

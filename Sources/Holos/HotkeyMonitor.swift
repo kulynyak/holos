@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 /// Клавіша-модифікатор для диктування.
 /// - Тримати — запис; відпустити — вставити текст.
@@ -9,7 +10,12 @@ import AppKit
 /// руки вільні, можна перемикатися між вікнами.
 final class HotkeyMonitor {
     var key: TriggerKey = .rightOption {
-        didSet { reset(notify: true) }
+        didSet {
+            guard key != oldValue else { return }
+            keyIsDown = false
+            optionHeld = false
+            reset(notify: true)
+        }
     }
     /// Чи вмикати запис без утримання подвійним натисканням
     var handsFreeEnabled = true
@@ -74,6 +80,13 @@ final class HotkeyMonitor {
         if notify && wasActive { onCancel?() }
     }
 
+    // Загальний прапорець ⌥ лишається після відпускання лівого ⌥,
+    // якщо правий ще тримають для диктування.
+    func editModifierHeld(_ flags: NSEvent.ModifierFlags) -> Bool {
+        let bits: UInt = key == .rightOption ? 0x20 : 0x60
+        return flags.rawValue & bits != 0
+    }
+
     private func handle(_ event: NSEvent) {
         if event.type == .keyDown, event.keyCode == 4,
            event.modifierFlags.intersection([.control, .option, .command, .shift]) == [.control, .option] {
@@ -91,9 +104,9 @@ final class HotkeyMonitor {
             }
             return
         }
+        optionHeld = editModifierHeld(event.modifierFlags)
         // ⌥ — «поправити текст перед вставкою»: запису не скасовує (правий — якщо не він клавіша диктування)
         if event.keyCode == 58 || (event.keyCode == 61 && key != .rightOption) {
-            optionHeld = event.modifierFlags.contains(.option)
             return
         }
         guard event.keyCode == key.keyCode else {
@@ -132,6 +145,16 @@ final class HotkeyMonitor {
         }
     }
 
+    /// Відкрите меню може обробити відпускання раніше за монітор подій.
+    func checkReleaseDuringMenu() {
+        guard case .holding = state, keyIsDown else { return }
+        let flags = NSEvent.modifierFlags
+        guard !key.isPressed(flags) else { return }
+        optionHeld = editModifierHeld(flags)
+        keyIsDown = false
+        keyReleased()
+    }
+
     private func keyReleased() {
         switch state {
         case .holding(let since):
@@ -156,5 +179,42 @@ final class HotkeyMonitor {
         tapTimer?.invalidate()
         state = .idle
         onCancel?()
+    }
+}
+
+/// Реєстрація окремого сполучення не передає ⌃⇧H програмі, у якій набирають текст.
+final class HistoryShortcut {
+    private var hotKey: EventHotKeyRef?
+    private var handler: EventHandlerRef?
+    private var action: (() -> Void)?
+    var available: Bool { hotKey != nil }
+
+    func register(_ action: @escaping () -> Void) {
+        self.action = action
+        var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let target = GetApplicationEventTarget()
+        let result = InstallEventHandler(
+            target,
+            { _, event, context in
+                guard let context, let event else { return OSStatus(eventNotHandledErr) }
+                var id = EventHotKeyID()
+                guard
+                    GetEventParameter(
+                        event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                        nil, MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr,
+                    id.signature == 0x484F_4C53, id.id == 1
+                else { return OSStatus(eventNotHandledErr) }
+                let shortcut = Unmanaged<HistoryShortcut>.fromOpaque(context).takeUnretainedValue()
+                DispatchQueue.main.async { shortcut.action?() }
+                return noErr
+            }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler)
+        guard result == noErr else { return }
+        let id = EventHotKeyID(signature: 0x484F_4C53, id: 1)
+        RegisterEventHotKey(UInt32(kVK_ANSI_H), UInt32(controlKey | shiftKey), id, target, 0, &hotKey)
+    }
+
+    deinit {
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        if let handler { RemoveEventHandler(handler) }
     }
 }

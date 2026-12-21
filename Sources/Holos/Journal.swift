@@ -5,6 +5,30 @@ import Foundation
 /// Лише на цьому Mac, у вибраній теці (Settings.journalPath); щоб видалити все — видалити теку. Записане аудіо —
 /// заодно й тест на справжньому голосі: будь-яку зміну (заміни, іншу модель, параметри) можна прогнати через нього.
 final class Journal {
+    /// Дозвіл фіксуємо на початку диктування. Повторне ввімкнення діє лише для нових записів.
+    struct Session {
+        private var directory: URL?
+        private(set) var recordingDirectory: URL?
+        private(set) var lastID: String?
+
+        mutating func configure(enabled: Bool, path: String) {
+            directory = enabled ? URL(fileURLWithPath: path, isDirectory: true) : nil
+            recordingDirectory = nil
+            lastID = nil
+        }
+
+        mutating func beginRecording() {
+            recordingDirectory = directory
+        }
+
+        mutating func entryID(at date: Date, hasText: Bool) -> String? {
+            guard recordingDirectory != nil else { return nil }
+            let id = Journal.id(for: date)
+            if hasText { lastID = id }
+            return id
+        }
+    }
+
     /// Одне диктування — рядок у journal.jsonl
     struct Entry: Encodable {
         /// Час запису; він же назва аудіофайлу в audio/
@@ -79,6 +103,10 @@ final class Journal {
             do {
                 var line = try JSONEncoder().encode(["id": id, "corrected": text])
                 line.append(0x0A)
+                // Перша правка може надійти раніше за перше збереження аудіо.
+                try FileManager.default.createDirectory(
+                    at: directory, withIntermediateDirectories: true,
+                    attributes: Self.ownerOnlyDirectory)
                 let file = directory.appendingPathComponent("corrections.jsonl")
                 if let handle = try? FileHandle(forWritingTo: file) {
                     try handle.seekToEnd()

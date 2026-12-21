@@ -324,6 +324,11 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         guard let completion else { return }
         let rules = rows.filter { accepted.contains(Self.key($0)) }.map { (from: $0.from, to: $0.to) }
         self.completion = nil
+        original = ""
+        atoms = []
+        rows = []
+        joined = []
+        accepted = []
         let panel = self.panel
         self.panel = nil
         textView = nil

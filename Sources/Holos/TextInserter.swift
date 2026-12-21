@@ -31,12 +31,14 @@ enum TextInserter {
     private static let openers: Set<Character> = ["(", "[", "{", "«", "„", "/"]
 
     static func insert(_ text: String) {
+        guard !text.isEmpty else { return }
         paste(prepared(text, around: surroundings()))
     }
 
     /// Текст, як він вставиться: перша літера за контекстом і пробіли навколо
     static func prepared(_ text: String, around: Surroundings?) -> String {
-        spaced(recased(text, around: around), around: around)
+        guard !text.isEmpty else { return "" }
+        return spaced(recased(text, around: around), around: around)
     }
 
     /// З якої літери починати за текстом перед курсором. Після «.», «?», «!», «…» — з великої; після коми,
@@ -81,12 +83,46 @@ enum TextInserter {
         return (leading ? " " : "") + text + (trailing ? " " : "")
     }
 
-    /// Читає з активного поля через Accessibility лише два символи — до і після курсора (виділення)
-    private static func surroundings() -> Surroundings? {
+    private static func focusedField(timeout: Float) -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.2)
+        AXUIElementSetMessagingTimeout(system, timeout)
         guard let field: AXUIElement = attribute(system, kAXFocusedUIElementAttribute) else { return nil }
-        AXUIElementSetMessagingTimeout(field, 0.2)
+        AXUIElementSetMessagingTimeout(field, timeout)
+        return field
+    }
+
+    /// Координати macOS від верхнього лівого кута основного екрана. Текст не читаємо.
+    static func insertionBounds() -> CGRect? {
+        guard let field = focusedField(timeout: 0.06) else { return nil }
+        if let selection: AXValue = attribute(field, kAXSelectedTextRangeAttribute) {
+            var range = CFRange()
+            if AXValueGetValue(selection, .cfRange, &range), range.location >= 0 {
+                range.length = 0
+                var value: CFTypeRef?
+                var rect = CGRect.zero
+                if let parameter = AXValueCreate(.cfRange, &range),
+                    AXUIElementCopyParameterizedAttributeValue(
+                        field, kAXBoundsForRangeParameterizedAttribute as CFString,
+                        parameter, &value) == .success,
+                    let value, CFGetTypeID(value) == AXValueGetTypeID(),
+                    AXValueGetValue(value as! AXValue, .cgRect, &rect), rect.height > 0
+                {
+                    return rect
+                }
+            }
+        }
+        var point = CGPoint.zero
+        var size = CGSize.zero
+        guard let position: AXValue = attribute(field, kAXPositionAttribute),
+            let dimensions: AXValue = attribute(field, kAXSizeAttribute),
+            AXValueGetValue(position, .cgPoint, &point), AXValueGetValue(dimensions, .cgSize, &size),
+            size.width > 0, size.height > 0
+        else { return nil }
+        return CGRect(origin: point, size: size)
+    }
+
+    private static func surroundings() -> Surroundings? {
+        guard let field = focusedField(timeout: 0.2) else { return nil }
         guard let rangeValue: AXValue = attribute(field, kAXSelectedTextRangeAttribute),
               let count: Int = attribute(field, kAXNumberOfCharactersAttribute)
         else { return nil }
