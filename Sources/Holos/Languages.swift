@@ -11,11 +11,12 @@ struct DictationLanguage: Identifiable, Hashable {
     static let auto = "auto"
     static let defaultCode = "uk"
     /// Показуються вгорі списку
-    static let pinnedCodes = ["uk", "en"]
+    static let bilingual = "uk-en"
+    static let pinnedCodes = [bilingual, "uk", "en"]
 
     static let all: [DictationLanguage] = {
         let locale = Locale(identifier: "uk_UA")
-        return (0...whisper_lang_max_id()).compactMap { id -> DictationLanguage? in
+        return [DictationLanguage(code: bilingual, name: "Українська + англійська")] + (0...whisper_lang_max_id()).compactMap { id -> DictationLanguage? in
             guard let raw = whisper_lang_str(id) else { return nil }
             let code = String(cString: raw)
             let english = whisper_lang_str_full(id).map { String(cString: $0) } ?? code

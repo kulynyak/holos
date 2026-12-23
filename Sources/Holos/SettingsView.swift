@@ -371,14 +371,12 @@ struct RecognitionPane: View {
                          : "Ще моделі: scripts/download-model.sh turbo чи parakeet-ultra.")
             }
 
-            if !isParakeet {
-                Section {
-                    TextArea(text: $settings.prompt, placeholder: "Імена й терміни, які треба писати саме так", height: 54)
-                } header: {
-                    Text("Підказка")
-                } footer: {
-                    Footnote("Слова в потрібному написанні, з великої літери й крапкою в кінці — модель копіює і стиль.")
-                }
+            Section {
+                TextArea(text: $settings.prompt, placeholder: "Імена й терміни, які треба писати саме так", height: 54)
+            } header: {
+                Text(isParakeet ? "Словник термінів" : "Підказка й словник термінів")
+            } footer: {
+                Footnote("У режимі «Українська + англійська» ці латинські слова не впливають на перевірку мови. Whisper також використовує їх як підказку.")
             }
 
             Section {
@@ -457,7 +455,7 @@ struct RecognitionPane: View {
 
     /// Виміряно на зібраному вікні: менше — низ форми обрізано, більше — порожнеча внизу
     private var height: CGFloat {
-        (isParakeet ? 353 : 560) + (settings.keepJournal ? 80 : 0) + (showsCloudWarning ? 50 : 0)
+        (isParakeet ? 500 : 580) + (settings.keepJournal ? 80 : 0) + (showsCloudWarning ? 50 : 0)
     }
 
     /// Вибір моделі сам перемикає рушій: окремого перемикача рушія немає

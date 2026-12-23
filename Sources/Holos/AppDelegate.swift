@@ -380,6 +380,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let modelName = InstalledModel.title(for: (settings.activeModelPath as NSString).lastPathComponent)
         work.async { [weak self, engine] in
             let recognized = engine.transcribe(samples, prompt: prompt, language: language, options: options)
+            let reviewLanguage = language == DictationLanguage.bilingual && Bilingual(prompt: prompt).needsReview(recognized)
             let raw = commands ? VoiceCommands.process(recognized) : recognized
             let text = formatting.format(replacements.apply(to: raw))
             let recognizeSeconds = Date().timeIntervalSince(started)
@@ -407,6 +408,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.overlay.hide()
                     return
                 }
+                if reviewLanguage { self.editRequested = true }
                 self.deliver(text, raw: raw)
             }
         }

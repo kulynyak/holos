@@ -145,6 +145,15 @@ final class ParakeetEngine: SpeechEngine {
         }
         do {
             var text = try recognize(samples, bias: bias)
+            if language == DictationLanguage.bilingual {
+                return try Bilingual(prompt: prompt).resolve(Transcriber.clean(text)) {
+                    var strict = tuning
+                    strict.ukrainianBonus += 1
+                    strict.latinPenalty = tuning.latinFallbackPenalty
+                    let retry = try recognize(samples, bias: LanguageBias(language: language, tuning: strict))
+                    return Transcriber.clean(retry)
+                }
+            }
             if needsLatinFallback(text, language: language) {
                 // Уся фраза латиницею, хоча вибрано українську: модель сплутала мову («Okay.» на тиші,
                 // «Jak tam sprawa?»). Той самий звук ще раз, латиниця зі штрафом — або кирилиця, або нічого
@@ -379,6 +388,11 @@ struct LanguageBias {
     /// nil — без упередження (автовизначення чи мова без однозначного набору літер)
     init?(language: String, tuning: ParakeetEngine.Tuning = ParakeetEngine.Tuning()) {
         switch language {
+        case DictationLanguage.bilingual:
+            forbidden = Bilingual.forbidden
+            favoured = { "іїєґІЇЄҐ".unicodeScalars.contains($0) }
+            bonus = tuning.ukrainianBonus
+            latinPenalty = tuning.latinPenalty
         case "uk":
             // Латиницю дозволяємо: git, PhpStorm
             let russianOnly = Set("ыэъёЫЭЪЁ".unicodeScalars)

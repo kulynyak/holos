@@ -92,6 +92,13 @@ final class Transcriber {
 
     /// `language` — код мови whisper або «auto» (тоді whisper визначає мову за першими 30 с)
     func transcribe(_ input: [Float], prompt: String, language: String, options: Options = Options()) -> String {
+        if language == DictationLanguage.bilingual {
+            let first = transcribe(input, prompt: prompt, language: "uk", options: options)
+            return Bilingual(prompt: prompt).resolve(first) {
+                let hint = "Українська мова й англійські терміни. " + prompt
+                return transcribe(input, prompt: hint, language: "uk", options: options)
+            }
+        }
         guard let context, !input.isEmpty else { return "" }
 
         // Трохи тиші в кінці, щоб whisper не обрізав останнє слово, і мінімум 1 с загалом
