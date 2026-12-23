@@ -12,8 +12,11 @@ final class HistoryPanel: NSObject, NSWindowDelegate {
         }
         let window = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 520, height: 390),
-            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
         window.title = "Історія диктувань"
+        window.level = .floating
+        window.hidesOnDeactivate = false
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentView = NSHostingView(
@@ -23,7 +26,6 @@ final class HistoryPanel: NSObject, NSWindowDelegate {
         panel = window
         finish = completion
         window.center()
-        NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
 
