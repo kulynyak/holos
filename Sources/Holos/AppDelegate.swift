@@ -1,12 +1,14 @@
 import AppKit
 import Carbon.HIToolbox
 import Combine
+import ServiceManagement
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private enum Phase { case idle, recording, transcribing, reviewing }
 
     private let settings = Settings.shared
+    private lazy var files = SettingsFiles(settings: settings)
     private let status = AppStatus.shared
     private let recorder = AudioRecorder()
     private let whisper = Transcriber()
@@ -82,7 +84,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             notice = "Holos перезапустився після збою"
             Log.app.notice("Запущено агентом після збою")
         }
-        Watchdog.sync(enabled: settings.restartAfterCrash)
+        settings.$launchAtLogin.removeDuplicates().dropFirst().sink { [weak self] enabled in
+            guard (SMAppService.mainApp.status == .enabled) != enabled else { return }
+            do {
+                if enabled {
+                    try SMAppService.mainApp.register()
+                } else {
+                    try SMAppService.mainApp.unregister()
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self?.notice = "Не вдалося змінити автозапуск"
+                    self?.settings.launchAtLogin = SMAppService.mainApp.status == .enabled
+                    self?.updateStatusItem()
+                }
+            }
+        }.store(in: &cancellables)
+        files.start { [weak self] in self?.updateStatusItem() }
+        settings.$restartAfterCrash.removeDuplicates().sink { enabled in
+            Watchdog.sync(enabled: enabled)
+        }.store(in: &cancellables)
         // Завантажили не ту модель, що вибрана (наприклад, лише Parakeet), — беремо ту, що є
         if let model = settings.useInstalledModelIfMissing() {
             Log.app.notice("Вибраної моделі немає, беру \(model.title, privacy: .public)")
@@ -147,6 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        files.sync()
         Watchdog.markStopped()
         // У черзі розпізнавання: якщо воно якраз іде, дочекаємося його
         work.sync {
@@ -748,6 +770,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case (.idle, .ready):
             if !status.accessibilityAllowed || !status.microphoneAllowed {
                 symbol = "exclamationmark.triangle"; text = "Потрібні дозволи — відкрийте налаштування"
+            } else if let problem = files.problem {
+                symbol = "exclamationmark.triangle"; text = problem
             } else if let lastError {
                 symbol = "mic.slash"; text = "Запис не вдався: \(lastError)"
             } else if let notice {

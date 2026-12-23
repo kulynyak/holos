@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -98,7 +97,6 @@ private struct LevelMeter: View {
 struct GeneralPane: View {
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var status = AppStatus.shared
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         Form {
@@ -164,12 +162,10 @@ struct GeneralPane: View {
             }
 
             Section {
-                Toggle("Запускати під час входу в систему", isOn: $launchAtLogin)
+                Toggle("Запускати під час входу в систему", isOn: $settings.launchAtLogin)
                     .toggleStyle(.switch)
-                    .onChange(of: launchAtLogin) { _, enabled in setLaunchAtLogin(enabled) }
                 Toggle("Перезапускати після збою", isOn: $settings.restartAfterCrash)
                     .toggleStyle(.switch)
-                    .onChange(of: settings.restartAfterCrash) { _, enabled in Watchdog.sync(enabled: enabled) }
             } header: {
                 Text("Запуск")
             } footer: {
@@ -198,19 +194,6 @@ struct GeneralPane: View {
             } else {
                 Button("Надати…", action: request)
             }
-        }
-    }
-
-    private func setLaunchAtLogin(_ enabled: Bool) {
-        do {
-            if enabled {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-        } catch {
-            Log.app.error("Автозапуск: \(error.localizedDescription, privacy: .public)")
-            launchAtLogin = SMAppService.mainApp.status == .enabled
         }
     }
 }
@@ -543,6 +526,9 @@ struct ReplacementsPane: View {
                         .help("Видалити вибрані")
                         .disabled(selection.isEmpty)
                     Spacer()
+                    Button("Показати файл замін") {
+                        NSWorkspace.shared.activateFileViewerSelecting([SettingsFiles.defaultDirectory.appendingPathComponent("replacements.json")])
+                    }
                 }
                 .buttonStyle(.borderless)
                 if hasDuplicates {

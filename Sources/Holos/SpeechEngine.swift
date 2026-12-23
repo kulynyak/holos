@@ -12,7 +12,7 @@ protocol SpeechEngine: AnyObject {
 }
 
 /// Рушій вибирається разом із моделлю (InstalledModel) — окремого перемикача немає
-enum SpeechEngineKind: String {
+enum SpeechEngineKind: String, Codable {
     case whisper, parakeet
 }
 

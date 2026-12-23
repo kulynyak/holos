@@ -1,7 +1,8 @@
 import AppKit
 import Combine
+import ServiceManagement
 
-enum TriggerKey: String, CaseIterable, Identifiable {
+enum TriggerKey: String, Codable, CaseIterable, Identifiable {
     case rightOption, rightCommand, rightControl, fn
 
     var id: String { rawValue }
@@ -69,7 +70,8 @@ final class Settings: ObservableObject {
         modelsDirectory.appendingPathComponent("ggml-large-v3-q5_0.bin").path
     }
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+    @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
     @Published var livePreview: Bool {
         didSet { defaults.set(livePreview, forKey: "livePreview") }
     }
@@ -232,7 +234,8 @@ final class Settings: ObservableObject {
 
     var journalDirectory: URL { URL(fileURLWithPath: journalPath, isDirectory: true) }
 
-    private init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         livePreview = defaults.object(forKey: "livePreview") as? Bool ?? true
         voiceCommands = defaults.object(forKey: "voiceCommands") as? Bool ?? true
         overlayPosition = OverlayPosition(rawValue: defaults.string(forKey: "overlayPosition") ?? "") ?? .caret

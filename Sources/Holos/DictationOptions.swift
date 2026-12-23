@@ -1,6 +1,6 @@
 import Foundation
 
-enum OverlayPosition: String, CaseIterable {
+enum OverlayPosition: String, Codable, CaseIterable {
     case caret = "Біля тексту"
     case pointer = "Біля вказівника"
     case bottom = "Унизу екрана"
