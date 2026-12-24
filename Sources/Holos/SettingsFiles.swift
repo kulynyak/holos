@@ -147,6 +147,7 @@ final class SettingsFiles {
         let keepJournal: Bool
         let restartAfterCrash: Bool
         let launchAtLogin: Bool
+        let modelRetention: ModelRetention?  // У попередніх версіях цього поля немає.
 
         init(_ settings: Settings) {
             microphoneUID = settings.microphoneUID
@@ -159,6 +160,7 @@ final class SettingsFiles {
             keepJournal = settings.keepJournal
             restartAfterCrash = settings.restartAfterCrash
             launchAtLogin = settings.launchAtLogin
+            modelRetention = settings.modelRetention
         }
 
         func apply(to settings: Settings) throws {
@@ -176,6 +178,8 @@ final class SettingsFiles {
             if settings.journalPath != journalPath { settings.journalPath = journalPath }
             if settings.keepJournal != keepJournal { settings.keepJournal = keepJournal }
             if settings.restartAfterCrash != restartAfterCrash { settings.restartAfterCrash = restartAfterCrash }
+            let retention = modelRetention ?? .one
+            if settings.modelRetention != retention { settings.modelRetention = retention }
             if settings.launchAtLogin != launchAtLogin { settings.launchAtLogin = launchAtLogin }
         }
     }

@@ -9,6 +9,10 @@ DIR="$HOME/Library/Application Support/Holos/models"
 
 checksum() { shasum -a 256 "$1" | awk '{print $1}'; }
 
+install_verified_model() {
+    swift "$(dirname "$0")/install-model.swift" "$1" "$HOME/.config/holos/local.json"
+}
+
 download_whisper() {
     local file=$1 sha256=$2 size=$3
     local target="$DIR/$file"
@@ -27,7 +31,7 @@ download_whisper() {
         echo "Контрольна сума не збігається (очікувалося $sha256, отримано $actual). Файл видалено, спробуйте ще раз." >&2
         exit 1
     fi
-    mv "$target.part" "$target"
+    install_verified_model "$target"
     echo "✓ Модель збережено: $target"
 }
 
@@ -65,8 +69,7 @@ download_coreml() {
             exit 1
         fi
     done <<< "$manifest"
-    rm -rf "$target"
-    mv "$staging" "$target"
+    install_verified_model "$target"
     echo "✓ Модель збережено: $target"
 }
 

@@ -352,6 +352,16 @@ struct RecognitionPane: View {
             }
 
             Section {
+                Picker("Попередні версії моделі", selection: $settings.modelRetention) {
+                    ForEach(ModelRetention.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+            } header: {
+                Text("Оновлення моделей")
+            } footer: {
+                Footnote("Діє під час наступної заміни кожної моделі. Зайві резервні копії буде видалено після успішного оновлення.")
+            }
+
+            Section {
                 TextArea(text: $settings.prompt, placeholder: "Імена й терміни, які треба писати саме так", height: 54)
             } header: {
                 Text(isParakeet ? "Словник термінів" : "Підказка й словник термінів")

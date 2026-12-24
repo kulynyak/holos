@@ -45,6 +45,18 @@ enum TriggerKey: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum ModelRetention: String, Codable, CaseIterable {
+    case one, all, none
+
+    var title: String {
+        switch self {
+        case .one: return "Одну попередню"
+        case .all: return "Усі попередні"
+        case .none: return "Не зберігати"
+        }
+    }
+}
+
 final class Settings: ObservableObject {
     static let shared = Settings()
 
@@ -166,6 +178,10 @@ final class Settings: ObservableObject {
         didSet { defaults.set(restartAfterCrash, forKey: "restartAfterCrash") }
     }
 
+    @Published var modelRetention: ModelRetention {
+        didSet { defaults.set(modelRetention.rawValue, forKey: "modelRetention") }
+    }
+
     /// Файл моделі whisper
     @Published var modelPath: String {
         didSet { defaults.set(modelPath, forKey: "modelPath") }
@@ -245,6 +261,7 @@ final class Settings: ObservableObject {
         microphoneUID = defaults.string(forKey: "microphoneUID") ?? ""
         microphoneName = defaults.string(forKey: "microphoneName") ?? ""
         microphoneGains = defaults.dictionary(forKey: "microphoneGains") as? [String: Double] ?? [:]
+        modelRetention = ModelRetention(rawValue: defaults.string(forKey: "modelRetention") ?? "") ?? .one
         modelPath = defaults.string(forKey: "modelPath") ?? Settings.defaultModelPath
         engine = SpeechEngineKind(rawValue: defaults.string(forKey: "engine") ?? "") ?? .whisper
         parakeetModelPath = defaults.string(forKey: "parakeetModelPath") ?? Settings.defaultParakeetModelPath

@@ -13,6 +13,35 @@ final class SettingsFilesTests: XCTestCase {
         }
     }
 
+    func testModelRetentionDefaultsAndLegacyLocalFile() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let settings = Settings(defaults: defaults)
+        XCTAssertEqual(settings.modelRetention, .one)
+        let files = SettingsFiles(settings: settings, directory: directory)
+        let path = directory.appendingPathComponent("local.json")
+        files.sync()
+        for choice in ModelRetention.allCases {
+            settings.modelRetention = choice
+            files.sync()
+            XCTAssertNil(files.problem)
+            let data = try Data(contentsOf: path)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(json["modelRetention"] as? String, choice.rawValue)
+            XCTAssertEqual(Settings(defaults: defaults).modelRetention, choice)
+        }
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: path)) as? [String: Any])
+        legacy.removeValue(forKey: "modelRetention")
+        try JSONSerialization.data(withJSONObject: legacy).write(to: path)
+        files.sync()
+        XCTAssertNil(files.problem)
+        XCTAssertEqual(settings.modelRetention, .one)
+        legacy["modelRetention"] = "invalid"
+        try JSONSerialization.data(withJSONObject: legacy).write(to: path)
+        files.sync()
+        XCTAssertNotNil(files.problem)
+        XCTAssertEqual(settings.modelRetention, .one)
+    }
+
     func testMigrationReloadAndInvalidInput() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.set("uk-en", forKey: "language")
