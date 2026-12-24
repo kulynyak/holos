@@ -455,6 +455,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// ⌃⌥H: вікно редагування останнього диктування, результат — в активне поле
     private func editLastDictation() {
+        if editPanel.focusEditor() { return }
         guard phase == .idle, let last = history.raw else {
             NSSound.beep()
             return

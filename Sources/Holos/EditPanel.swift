@@ -52,8 +52,14 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         joined = []
         accepted = []
 
+        var style: NSWindow.StyleMask = [.titled, .closable]
+        if corrected == nil { style.insert(.nonactivatingPanel) }
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 356),
-                            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                            styleMask: style, backing: .buffered, defer: false)
+        if corrected == nil {
+            panel.hidesOnDeactivate = false
+            panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        }
         panel.title = corrected == nil ? "Поправте текст перед вставкою" : "Які заміни запам’ятати?"
         panel.level = .floating
         panel.isReleasedWhenClosed = false
@@ -154,9 +160,17 @@ final class EditPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         } else {
             updatePreview(text)
         }
-        NSApp.activate(ignoringOtherApps: true)
+        if corrected != nil { NSApp.activate(ignoringOtherApps: true) }
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(textView)
+    }
+
+    /// Повторне ⌃⌥H повертає фокус без перебудови списку замін і зміни адресата вставки.
+    func focusEditor() -> Bool {
+        guard let panel, let textView, textView.isEditable else { return false }
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(textView)
+        return true
     }
 
     @objc private func insertPressed() { finish(textView?.string) }
