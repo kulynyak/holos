@@ -64,9 +64,13 @@ scripts/build.sh --install   # збирає, копіює в /Applications і з
 ```bash
 git fetch origin main
 git switch main
+git merge --ff-only origin/main
+scripts/build.sh --install
 ```
 
-Для оновлення програми виконайте
+Під час переходу остання команда перезбирає та перезапускає Holos, навіть якщо локальна гілка вже актуальна. Перезапуск очищає історію диктувань у пам’яті.
+
+Для наступних оновлень виконуйте
 
 ```bash
 scripts/update.sh
