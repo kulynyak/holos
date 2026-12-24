@@ -173,8 +173,8 @@ struct GeneralPane: View {
                         Footnote("Перезапуск працює лише для копії в /Applications.", warning: true)
                     }
                     Footnote(settings.keepJournal
-                             ? "Holos \(AppDelegate.version) · працює офлайн: аудіо нікуди не надсилається, а диктування зберігаються на цьому Mac."
-                             : "Holos \(AppDelegate.version) · працює офлайн: аудіо лише в пам’яті й нікуди не надсилається.")
+                             ? "Holos \(AppDelegate.version) · розпізнає на Mac, аудіо нікуди не надсилається, а диктування зберігаються на цьому Mac."
+                             : "Holos \(AppDelegate.version) · розпізнає на Mac, аудіо лише в пам’яті й нікуди не надсилається.")
                 }
             }
         }
@@ -316,6 +316,7 @@ struct MicrophonePane: View {
 struct RecognitionPane: View {
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var status = AppStatus.shared
+    @ObservedObject private var updates = ModelUpdates.shared
     @State private var models: [InstalledModel] = []
     @State private var journalCount = 0
     /// Хмара, з якою синхронізується тека журналу; nil — лише цей Mac
@@ -352,14 +353,51 @@ struct RecognitionPane: View {
             }
 
             Section {
+                Picker("Перевіряти оновлення", selection: $settings.modelCheckInterval) {
+                    ForEach(UpdateInterval.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Picker("Пріоритет", selection: $settings.modelPriority) {
+                    ForEach(ModelPriority.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Toggle("Додати до тесту розмічені записи журналу", isOn: $settings.modelUseJournal)
                 Picker("Попередні версії моделі", selection: $settings.modelRetention) {
                     ForEach(ModelRetention.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                HStack {
+                    if updates.busy {
+                        ProgressView().controlSize(.small)
+                        if !updates.switching { Button("Скасувати") { updates.cancel() } }
+                    } else {
+                        Button("Перевірити зараз") { updates.check() }
+                        if let date = updates.checked {
+                            Text(date.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if !updates.message.isEmpty { Text(updates.message).fixedSize(horizontal: false, vertical: true) }
+                if !updates.busy && !updates.notice.isEmpty {
+                    HStack {
+                        if updates.available { Button("Установити…") { updates.confirm() } }
+                        Button("Залишити поточну") { updates.decline() }
+                    }
+                }
+                if !updates.backups.isEmpty {
+                    Menu("Повернути попередню модель") {
+                        ForEach(updates.backups, id: \.self) { url in
+                            let folder = url.deletingLastPathComponent()
+                            let date = try? folder.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                            Button(date?.formatted(date: .abbreviated, time: .standard) ?? folder.lastPathComponent) {
+                                updates.confirm(backup: url)
+                            }
+                        }
+                    }.disabled(updates.busy)
                 }
             } header: {
                 Text("Оновлення моделей")
             } footer: {
-                Footnote("Діє під час наступної заміни кожної моделі. Зайві резервні копії буде видалено після успішного оновлення.")
+                Footnote("Holos перевіряє вибрану модель на Hugging Face і завантажує зміни для тесту (іноді понад 1 ГБ). Записи залишаються на Mac. Установлення — лише після вашого підтвердження.")
             }
+            .onAppear { updates.refreshBackups() }
 
             Section {
                 TextArea(text: $settings.prompt, placeholder: "RAID, NVMe, commit, push, GitHub", height: 54)

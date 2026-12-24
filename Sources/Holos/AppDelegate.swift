@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var statusItem: NSStatusItem!
     private let stateMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let historyMenu = NSMenu()
+    private let updateItem = NSMenuItem(title: "", action: #selector(openModelUpdates), keyEquivalent: "")
     private let historyPanel = HistoryPanel()
     private let microphoneMenu = NSMenu()
     private let languageMenu = NSMenu()
@@ -164,10 +165,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }.store(in: &cancellables)
 
         loadModel()
+        ModelUpdates.shared.activate = { [weak self] source, url, trial, finish in
+            self?.switchModel(source, incoming: url, trial: trial, finish: finish)
+        }
+        ModelUpdates.shared.start { [weak self] in
+            guard let self, phase == .idle, status.model != .loading else { return false }
+            return files.problem == nil
+        }
+        ModelUpdates.shared.$notice.receive(on: RunLoop.main).sink { [weak self] value in
+            self?.updateItem.title = value
+            self?.updateItem.isHidden = value.isEmpty
+            self?.updateStatusItem()
+        }.store(in: &cancellables)
         setupPermissions()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        ModelUpdates.shared.stop()
         files.sync()
         Watchdog.markStopped()
         // У черзі розпізнавання: якщо воно якраз іде, дочекаємося його
@@ -231,6 +245,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     // MARK: - Модель
+
+    private func switchModel(_ source: ModelSource, incoming: URL, trial: UpdateTrial?, finish: @escaping (String) -> Void) {
+        guard settings.activeModelPath == source.target.path, settings.engine == source.engine else {
+            finish("Вибір моделі змінився.")
+            return
+        }
+        status.model = .loading
+        let retention = settings.modelRetention
+        let active: SpeechEngine = source.engine == .parakeet ? parakeet : whisper
+        work.async { [weak self, status] in
+            let start = Date()
+            var state: ModelState
+            var message: String
+            do {
+                try trial?.verify()
+                let clean = try ModelArchive(target: source.target).apply(incoming, restoring: trial == nil, retention: retention) {
+                    try active.load(path: source.target.path)
+                }
+                state = .ready(loadSeconds: Date().timeIntervalSince(start))
+                message = trial == nil ? "Попередню модель повернено." : "Нову модель встановлено."
+                if !clean { message += " Не всі зайві копії вдалося видалити." }
+            } catch {
+                message = "Помилка перемикання. " + error.localizedDescription
+                do {
+                    try active.load(path: source.target.path)
+                    state = .ready(loadSeconds: Date().timeIntervalSince(start))
+                } catch { state = .failed(error.localizedDescription) }
+            }
+            DispatchQueue.main.async { [weak self, state, message] in
+                if self?.settings.activeModelPath == source.target.path { status.model = state }
+                finish(message)
+            }
+        }
+    }
 
     /// Модель вибраного рушія; модель іншого звільняється, щоб не тримати в пам'яті обидві
     private func loadModel() {
@@ -575,6 +623,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         menu.addItem(submenuItem("Мова", languageMenu))
         menu.addItem(submenuItem("Клавіша", triggerKeyMenu))
         menu.addItem(.separator())
+        updateItem.target = self
+        updateItem.isHidden = true
+        menu.addItem(updateItem)
         let settingsItem = NSMenuItem(title: "Налаштування…", action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -783,6 +834,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 symbol = "exclamationmark.triangle"; text = problem
             } else if let lastError {
                 symbol = "mic.slash"; text = "Запис не вдався: \(lastError)"
+            } else if !updateItem.isHidden {
+                symbol = "arrow.down.circle"
+                text = "Готово · Є результат порівняння моделей"
             } else if let notice {
                 text = notice
             } else {
@@ -858,6 +912,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         menuItem.action != #selector(searchHistory) || phase == .idle
+    }
+
+    @objc private func openModelUpdates() {
+        settingsWindow.show(.recognition)
     }
 
     @objc private func openReplacements() {

@@ -6,6 +6,18 @@ if Watchdog.isWatchdogProcess {
     exit(Watchdog.check())
 }
 
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--benchmark-model" {
+    do {
+        let request = try JSONDecoder().decode(ModelBenchmark.self, from: FileHandle.standardInput.readDataToEndOfFile())
+        let score = try request.measure(path: CommandLine.arguments[2])
+        FileHandle.standardOutput.write(try JSONEncoder().encode(score))
+        exit(0)
+    } catch {
+        FileHandle.standardError.write(Data(error.localizedDescription.utf8))
+        exit(1)
+    }
+}
+
 // Режим перевірки без інтерфейсу:
 // Holos --transcribe <аудіофайл> [--engine whisper|parakeet] [--model <шлях>] [--prompt <підказка>]
 //       [--language <код|auto>] [--warmup] [--no-fallback]

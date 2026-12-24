@@ -42,6 +42,32 @@ final class SettingsFilesTests: XCTestCase {
         XCTAssertEqual(settings.modelRetention, .one)
     }
 
+    func testUpdatePreferencesAndLegacyDefaults() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let settings = Settings(defaults: defaults)
+        let files = SettingsFiles(settings: settings, directory: directory)
+        files.sync()
+        let url = directory.appendingPathComponent("local.json")
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        settings.modelCheckInterval = .manual
+        settings.modelPriority = .speed
+        settings.modelUseJournal = true
+        files.sync()
+        let restored = Settings(defaults: defaults)
+        XCTAssertEqual(restored.modelCheckInterval, .manual)
+        XCTAssertEqual(restored.modelPriority, .speed)
+        XCTAssertTrue(restored.modelUseJournal)
+        for field in ["modelCheckInterval", "modelPriority", "modelUseJournal"] {
+            legacy.removeValue(forKey: field)
+        }
+        try JSONSerialization.data(withJSONObject: legacy).write(to: url)
+        files.sync()
+        XCTAssertNil(files.problem)
+        XCTAssertEqual(settings.modelCheckInterval, .daily)
+        XCTAssertEqual(settings.modelPriority, .balanced)
+        XCTAssertFalse(settings.modelUseJournal)
+    }
+
     func testMigrationReloadAndInvalidInput() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.set("uk-en", forKey: "language")

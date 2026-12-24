@@ -147,6 +147,9 @@ final class SettingsFiles {
         let keepJournal: Bool
         let restartAfterCrash: Bool
         let launchAtLogin: Bool
+        let modelCheckInterval: UpdateInterval?
+        let modelPriority: ModelPriority?
+        let modelUseJournal: Bool?
         let modelRetention: ModelRetention?  // У попередніх версіях цього поля немає.
 
         init(_ settings: Settings) {
@@ -160,6 +163,9 @@ final class SettingsFiles {
             keepJournal = settings.keepJournal
             restartAfterCrash = settings.restartAfterCrash
             launchAtLogin = settings.launchAtLogin
+            modelCheckInterval = settings.modelCheckInterval
+            modelPriority = settings.modelPriority
+            modelUseJournal = settings.modelUseJournal
             modelRetention = settings.modelRetention
         }
 
@@ -178,6 +184,9 @@ final class SettingsFiles {
             if settings.journalPath != journalPath { settings.journalPath = journalPath }
             if settings.keepJournal != keepJournal { settings.keepJournal = keepJournal }
             if settings.restartAfterCrash != restartAfterCrash { settings.restartAfterCrash = restartAfterCrash }
+            if settings.modelCheckInterval != (modelCheckInterval ?? .daily) { settings.modelCheckInterval = modelCheckInterval ?? .daily }
+            if settings.modelPriority != (modelPriority ?? .balanced) { settings.modelPriority = modelPriority ?? .balanced }
+            if settings.modelUseJournal != (modelUseJournal ?? false) { settings.modelUseJournal = modelUseJournal ?? false }
             let retention = modelRetention ?? .one
             if settings.modelRetention != retention { settings.modelRetention = retention }
             if settings.launchAtLogin != launchAtLogin { settings.launchAtLogin = launchAtLogin }

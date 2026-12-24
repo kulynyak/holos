@@ -166,7 +166,7 @@ private final class SettingsTabViewController: NSTabViewController {
         if #available(macOS 15, *) {
             if let height = heights[index] { onHeight?(height) }
         } else {
-            onHeight?([850, 440, 920, 560, 720][index])
+            onHeight?([850, 440, 1300, 560, 720][index])
         }
     }
 
