@@ -15,6 +15,21 @@ final class BilingualTests: XCTestCase {
         XCTAssertNotNil(LanguageBias(language: "uk")?.score("ł", logit: 0))
     }
 
+    func testDictionaryAcceptsCommasAndNewlinesWithoutChangingText() {
+        let policy = Bilingual(prompt: "RAID, NVMe, commit, push\nGitHub, Docker")
+        let text = "Зроби commit і push"
+        XCTAssertEqual(
+            policy.resolve(text) {
+                XCTFail("Unexpected retry")
+                return ""
+            }, text)
+        let terms = Bilingual(prompt: "Dziein, dobry\njak sie dzisiaj masz")
+        let phrase = "Dziein dobry, jak sie dzisiaj masz?"
+        XCTAssertTrue(Bilingual(prompt: "").needsReview(phrase))
+        XCTAssertFalse(terms.needsReview(phrase.uppercased()))
+        XCTAssertTrue(terms.needsReview("Dzień dobry"))
+    }
+
     func testMixedSpeechAndRetry() {
         let policy = Bilingual(prompt: "GitHub, Ronin, PhpStorm")
         for phrase in [

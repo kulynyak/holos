@@ -362,11 +362,16 @@ struct RecognitionPane: View {
             }
 
             Section {
-                TextArea(text: $settings.prompt, placeholder: "Імена й терміни, які треба писати саме так", height: 54)
+                TextArea(text: $settings.prompt, placeholder: "RAID, NVMe, commit, push, GitHub", height: 54)
             } header: {
                 Text(isParakeet ? "Словник термінів" : "Підказка й словник термінів")
             } footer: {
-                Footnote("У режимі «Українська + англійська» ці латинські слова не впливають на перевірку мови. Whisper також використовує їх як підказку.")
+                Footnote("""
+                    Впишіть терміни через кому або з нового рядка. Наприклад, RAID, NVMe, commit, push.
+                    У режимі «Українська + англійська» Holos пропускає ці слова латиницею під час перевірки мови.
+                    \(isParakeet ? "В інших режимах Parakeet словник не використовує." : "Whisper також використовує список як підказку для написання.")
+                    Щоб автоматично виправляти «пуш» на «push», додайте правило в меню «Заміни…».
+                    """)
             }
 
             Section {
