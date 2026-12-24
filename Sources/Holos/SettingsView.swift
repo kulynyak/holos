@@ -531,6 +531,15 @@ struct ReplacementsPane: View {
                     }
                 }
                 .buttonStyle(.borderless)
+                HStack {
+                    Button("Експорт…", action: exportRules)
+                        .disabled(settings.replacementRules.isEmpty)
+                        .help("Зберегти копію списку у файл")
+                    Button("Імпорт…") { readRules(replacing: true) }
+                        .help("Замінити весь список після підтвердження")
+                    Button("Додати…") { readRules(replacing: false) }
+                        .help("Додати з файла лише нові фрази")
+                }
                 if hasDuplicates {
                     HStack {
                         Footnote("Є повтори в колонці «Модель пише»: діє лише перша заміна з такою фразою.", warning: true)
@@ -565,6 +574,62 @@ struct ReplacementsPane: View {
         }
     }
 
+    private func message(_ title: String, _ detail: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.runModal()
+    }
+
+    private func exportRules() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "Holos-replacements.json"
+        panel.prompt = "Експортувати"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try ReplacementFile.encode(settings.replacementRules)
+            try data.write(to: url.resolvingSymlinksInPath(), options: .atomic)
+        } catch {
+            message("Не вдалося експортувати заміни", "Перевірте, чи всі фрази заповнено й чи можна записати файл у цю теку.")
+        }
+    }
+
+    private func readRules(replacing: Bool) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.prompt = replacing ? "Імпортувати" : "Додати"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let incoming: [ReplacementRule]
+        do {
+            incoming = try ReplacementFile.decode(Data(contentsOf: url))
+        } catch {
+            message("Не вдалося прочитати заміни", "Виберіть непорожній файл замін Holos із полями from і to. Список не змінено.")
+            return
+        }
+
+        let current = settings.replacementRules
+        if replacing {
+            let alert = NSAlert()
+            alert.messageText = "Замінити весь список?"
+            alert.informativeText = "Поточних правил: \(current.count). У файлі: \(incoming.count). Щоб залишити свої правила, скасуйте імпорт і виберіть «Додати…»."
+            alert.addButton(withTitle: "Скасувати")
+            alert.addButton(withTitle: "Замінити").hasDestructiveAction = true
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+            guard settings.replacementRules == current else {
+                message("Список змінився", "Повторіть імпорт, щоб підтвердити заміну актуального списку.")
+                return
+            }
+            selection = []
+            settings.replacementRules = incoming
+        } else {
+            let added = ReplacementFile.additions(incoming, to: current)
+            if !added.isEmpty { settings.replacementRules.append(contentsOf: added) }
+            message("Додано правил: \(added.count)", "Пропущено повторів: \(incoming.count - added.count). Ваші правила збережено.")
+        }
+    }
+
     private var preview: String {
         let result = settings.replacements.apply(to: sample)
         return result.isEmpty ? "(нічого — усе прибрано)" : result
@@ -581,14 +646,10 @@ struct ReplacementsPane: View {
         }
     }
 
-    private static func normalized(_ rule: ReplacementRule) -> String {
-        rule.from.trimmingCharacters(in: .whitespaces).lowercased()
-    }
-
     private var hasDuplicates: Bool {
         var seen = Set<String>()
         return settings.replacementRules.contains { rule in
-            let key = Self.normalized(rule)
+            let key = ReplacementFile.normalized(rule)
             return !key.isEmpty && !seen.insert(key).inserted
         }
     }
@@ -597,7 +658,7 @@ struct ReplacementsPane: View {
     private func removeDuplicates() {
         var seen = Set<String>()
         settings.replacementRules.removeAll { rule in
-            let key = Self.normalized(rule)
+            let key = ReplacementFile.normalized(rule)
             return !key.isEmpty && !seen.insert(key).inserted
         }
         selection = []

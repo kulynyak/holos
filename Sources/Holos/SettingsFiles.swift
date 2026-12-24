@@ -40,8 +40,8 @@ final class SettingsFiles {
         problem = nil
         update("config.json", current: Shared(settings)) { try $0.apply(to: settings) }
         update("local.json", current: Local(settings)) { try $0.apply(to: settings) }
-        update("replacements.json", current: settings.replacementRules.map(Rule.init)) { rules in
-            settings.replacementRules = rules.map { ReplacementRule(from: $0.from, to: $0.to) }
+        update("replacements.json", current: settings.replacementRules.map(ReplacementFile.Entry.init)) { rules in
+            settings.replacementRules = rules.map(\.rule)
         }
     }
 
@@ -87,16 +87,6 @@ final class SettingsFiles {
             }
         } catch {
             problem = "Перевірте ~/.config/holos/\(name) і права доступу"
-        }
-    }
-
-    private struct Rule: Codable {
-        let from: String
-        let to: String
-
-        init(_ rule: ReplacementRule) {
-            from = rule.from
-            to = rule.to
         }
     }
 
