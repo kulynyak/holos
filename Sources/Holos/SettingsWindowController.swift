@@ -13,6 +13,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var presented = false
     private var automatic = true
     private var preferredHeight: CGFloat = 0
+    private var resizeStartHeight: CGFloat?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -92,10 +93,19 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     func windowDidMove(_ notification: Notification) { saveFrame() }
     func windowWillClose(_ notification: Notification) { saveFrame() }
 
+    func windowWillStartLiveResize(_ notification: Notification) {
+        resizeStartHeight = window?.frame.height
+    }
+
     func windowDidEndLiveResize(_ notification: Notification) {
-        automatic = false
-        preferredHeight = window?.frame.height ?? 0
-        if presented { defaults.set(Double(preferredHeight), forKey: Self.manualKey) }
+        if let height = window?.frame.height, let start = resizeStartHeight, height != start {
+            automatic = false
+            preferredHeight = height
+            if presented { defaults.set(Double(height), forKey: Self.manualKey) }
+        } else if automatic {
+            tabs.fitSelected()
+        }
+        resizeStartHeight = nil
         saveFrame()
     }
 }

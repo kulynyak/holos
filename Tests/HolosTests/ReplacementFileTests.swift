@@ -23,6 +23,14 @@ final class ReplacementFileTests: XCTestCase {
         XCTAssertTrue(ReplacementFile.additions(incoming, to: merged).isEmpty)
     }
 
+    func testIgnoreCompletelyBlankDrafts() throws {
+        let draft = ReplacementRule(from: " ", to: "")
+        let data = try ReplacementFile.encode([draft, ReplacementRule(from: "тест", to: "Test")])
+        XCTAssertEqual(try ReplacementFile.decode(data).map(\.to), ["Test"])
+        let raw = Data(#"[{"from":"","to":""},{"from":"ну","to":""}]"#.utf8)
+        XCTAssertEqual(try ReplacementFile.decode(raw).map(\.from), ["ну"])
+    }
+
     func testRejectsInvalidOrEmptyFileAsAWhole() {
         XCTAssertThrowsError(try ReplacementFile.encode([]))
         XCTAssertThrowsError(try ReplacementFile.encode([ReplacementRule(from: "", to: "draft")]))
