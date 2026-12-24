@@ -39,7 +39,7 @@
 ## Встановлення
 
 ```bash
-git clone --branch feat/model-updates https://github.com/kulynyak/holos.git Holos
+git clone --branch main https://github.com/kulynyak/holos.git Holos
 cd Holos
 scripts/fetch-deps.sh        # whisper.cpp і Silero VAD (58 МБ), з перевіркою SHA-256
 scripts/download-model.sh                  # Whisper, 1,1 ГБ
@@ -59,11 +59,20 @@ scripts/build.sh --install   # збирає, копіює в /Applications і з
 
 ## Оновлення
 
+Якщо ви встановили Holos з гілки `feat/model-updates`, перейдіть на `main` у теці проєкту перед першим оновленням. Спочатку збережіть власні зміни.
+
+```bash
+git fetch origin main
+git switch main
+```
+
+Для оновлення програми виконайте
+
 ```bash
 scripts/update.sh
 ```
 
-Скрипт перевіряє відстежувану гілку на GitHub (після встановлення за інструкцією вище це `origin/feat/model-updates`). Він показує зміни, завантажує їх, за потреби оновлює залежності, перезбирає й перезапускає Holos. Якщо оновлень немає, нічого не робить. Дозволи після оновлення зберігаються, якщо налаштовано підпис (`scripts/setup-signing.sh`).
+Скрипт перевіряє відстежувану гілку на GitHub (після встановлення за інструкцією вище це `origin/main`). Він показує зміни, завантажує їх, за потреби оновлює залежності, перезбирає й перезапускає Holos. Якщо оновлень немає, нічого не робить. Дозволи після оновлення зберігаються, якщо налаштовано підпис (`scripts/setup-signing.sh`).
 
 Саму програму оновлює скрипт. [Оновлення моделей](#оновлення-моделей) Holos перевіряє окремо.
 
