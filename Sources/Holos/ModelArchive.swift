@@ -2,6 +2,9 @@ import Darwin
 import Foundation
 
 struct ModelArchive {
+    struct RecoveryFailure: LocalizedError {
+        var errorDescription: String? { "Не вдалося відновити модель. Перевірте резервні копії в теці .previous." }
+    }
     let target: URL
     private let files = FileManager.default
     private var root: URL {
@@ -55,7 +58,7 @@ struct ModelArchive {
             throw error
         }
         do { try load() } catch {
-            try exchange(slot)
+            do { try exchange(slot) } catch { throw RecoveryFailure() }
             if !restoring {
                 try? files.moveItem(at: slot, to: incoming)
                 _ = rmdir(slot.deletingLastPathComponent().path)

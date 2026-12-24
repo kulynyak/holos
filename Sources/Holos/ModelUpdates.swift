@@ -18,6 +18,7 @@ struct UpdateTrial {
 
     static func check(
         _ source: ModelSource, benchmark: ModelBenchmark, skip: String?, executable: URL? = Bundle.main.executableURL,
+        beforeBenchmark: @escaping @MainActor () async throws -> Void = {},
         progress: @escaping @MainActor (String) -> Void
     ) async throws -> UpdateTrial? {
         let configuration = URLSessionConfiguration.ephemeral
@@ -47,6 +48,7 @@ struct UpdateTrial {
             let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
             await progress("Завантаження моделі (\(size))…")
             try await source.download(assets, to: candidate, using: session, existing: original)
+            try await beforeBenchmark()
             await progress("Перевіряю поточну модель…")
             let old = try benchmark.run(source.target, executable: executable)
             await progress("Перевіряю нову модель…")
@@ -77,6 +79,9 @@ final class ModelUpdates: ObservableObject {
     private var trial: UpdateTrial?
     private var source: ModelSource?
     private var automatic = false
+    private var benchmarking = false
+    private var stopping = false
+    private var retryAfter = Date.distantPast
     private var idle: () -> Bool = { false }
     var activate: ((ModelSource, URL, UpdateTrial?, @escaping (String) -> Void) -> Void)?
     @Published private(set) var busy = false
@@ -109,9 +114,33 @@ final class ModelUpdates: ObservableObject {
         syncSelection()
     }
 
-    func stop() {
+    func prepareToQuit() -> Bool {
+        stopping = true
         operation?.cancel()
-        if !switching { discard() }
+        if !busy { discard() }
+        return !busy
+    }
+
+    func finishBeforeQuit() async {
+        await operation?.value
+        while switching { try? await Task.sleep(for: .milliseconds(50)) }
+        discard()
+    }
+
+    func recordingStarted() {
+        if benchmarking {
+            retryAfter = Date().addingTimeInterval(900)
+            operation?.cancel()
+        }
+    }
+
+    private func awaitIdle() async throws {
+        while !idle() {
+            message = "Чекаю завершення диктування…"
+            try await Task.sleep(for: .seconds(1))
+        }
+        try Task.checkCancellation()
+        benchmarking = true
     }
 
     private func syncSelection() {
@@ -135,13 +164,14 @@ final class ModelUpdates: ObservableObject {
     }
 
     private func schedule() {
-        guard !busy, !available, idle(), source != nil, settings.modelCheckInterval.due(last: checked) else { return }
+        guard !stopping, Date() >= retryAfter, !busy, !available, idle(), source != nil, settings.modelCheckInterval.due(last: checked)
+        else { return }
         check(automatically: true)
     }
 
     func check(automatically: Bool = false) {
         syncSelection()
-        guard !busy, let source else { return }
+        guard !stopping, !busy, let source else { return }
         guard idle() else {
             message = "Завершіть диктування, дочекайтеся моделі й перевірте файли налаштувань."
             return
@@ -157,11 +187,14 @@ final class ModelUpdates: ObservableObject {
         let skip = automatically ? defaults.string(forKey: testedKey) : nil
         operation = Task {
             defer {
+                benchmarking = false
                 busy = false
                 operation = nil
             }
             do {
-                let result = try await UpdateTrial.check(source, benchmark: benchmark, skip: skip) { text in
+                let result = try await UpdateTrial.check(
+                    source, benchmark: benchmark, skip: skip, beforeBenchmark: { try await self.awaitIdle() }
+                ) { text in
                     if !Task.isCancelled { self.message = text }
                 }
                 guard !Task.isCancelled, source == selected else {
@@ -184,7 +217,10 @@ final class ModelUpdates: ObservableObject {
         }
     }
 
-    func cancel() { operation?.cancel() }
+    func cancel() {
+        retryAfter = Date().addingTimeInterval(86400)
+        operation?.cancel()
+    }
 
     private func describe() {
         guard let trial else { return }
@@ -213,7 +249,7 @@ final class ModelUpdates: ObservableObject {
     }
 
     func confirm(backup: URL? = nil) {
-        guard let source, !busy, let activate, let url = backup ?? trial?.candidate else { return }
+        guard !stopping, let source, !busy, let activate, let url = backup ?? trial?.candidate else { return }
         let retention = settings.modelRetention
         let alert = NSAlert()
         alert.messageText = backup == nil ? "Установити перевірену модель?" : "Повернути попередню модель?"

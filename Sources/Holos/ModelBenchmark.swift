@@ -142,9 +142,13 @@ struct ModelBenchmark: Codable {
         process.arguments = ["--benchmark-model", url.path]
         process.qualityOfService = .utility
         let input = Pipe()
-        let output = Pipe()
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data().write(to: output, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: output) }
+        let handle = try FileHandle(forWritingTo: output)
+        defer { try? handle.close() }
         process.standardInput = input
-        process.standardOutput = output
+        process.standardOutput = handle
         process.standardError = FileHandle.nullDevice
         let request = try JSONEncoder().encode(self)
         try process.run()
@@ -154,12 +158,15 @@ struct ModelBenchmark: Codable {
         while process.isRunning {
             if Task.isCancelled || ProcessInfo.processInfo.systemUptime > deadline {
                 process.terminate()
+                for _ in 0..<20 where process.isRunning { Thread.sleep(forTimeInterval: 0.05) }
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+                process.waitUntilExit()
                 throw UpdateError("Тест перервано.")
             }
             Thread.sleep(forTimeInterval: 0.2)
         }
         guard process.terminationStatus == 0,
-            let score = try? JSONDecoder().decode(ModelScore.self, from: output.fileHandleForReading.readDataToEndOfFile())
+            let score = try? JSONDecoder().decode(ModelScore.self, from: Data(contentsOf: output))
         else { throw UpdateError("Не вдалося протестувати модель. Перевірте сумісність і наявність розмічених записів.") }
         return score
     }

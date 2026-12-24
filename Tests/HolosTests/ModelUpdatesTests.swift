@@ -74,6 +74,21 @@ final class ModelUpdatesTests: XCTestCase {
         }
     }
 
+    func testRecoveryFailurePreservesBackup() throws {
+        let target = root.appendingPathComponent("model")
+        let pending = root.appendingPathComponent("staged")
+        let archive = ModelArchive(target: target)
+        try Data("original".utf8).write(to: target)
+        try Data("other".utf8).write(to: pending)
+        XCTAssertThrowsError(
+            try archive.apply(pending, restoring: false, retention: .none) {
+                try FileManager.default.moveItem(at: target, to: pending)
+                throw UpdateError("load failed")
+            }
+        ) { XCTAssertTrue($0 is ModelArchive.RecoveryFailure) }
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(archive.backups().first)), Data("original".utf8))
+    }
+
     func testManifestAndStaleCandidate() throws {
         let name = "ggml-large-v3-q5_0.bin"
         let target = root.appendingPathComponent(name)
@@ -116,6 +131,15 @@ final class ModelUpdatesTests: XCTestCase {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("build/Holos.app/Contents/MacOS/Holos")
         let request = ModelBenchmark(engine: .parakeet, journal: nil, language: "uk-en")
+        let cancelled = Task.detached { try request.run(copy, executable: app) }
+        try await Task.sleep(for: .milliseconds(300))
+        cancelled.cancel()
+        do {
+            _ = try await cancelled.value
+            XCTFail("Benchmark ignored cancellation")
+        } catch {
+            XCTAssertTrue(error is CancellationError || error.localizedDescription == "Тест перервано.")
+        }
         let result = try await UpdateTrial.check(source, benchmark: request, skip: nil, executable: app) { _ in }
         let trial = try XCTUnwrap(result)
         defer { try? FileManager.default.removeItem(at: trial.directory) }

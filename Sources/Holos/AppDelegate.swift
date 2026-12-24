@@ -180,8 +180,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         setupPermissions()
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !ModelUpdates.shared.prepareToQuit() else { return .terminateNow }
+        Task { @MainActor in
+            await ModelUpdates.shared.finishBeforeQuit()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
-        ModelUpdates.shared.stop()
         files.sync()
         Watchdog.markStopped()
         // У черзі розпізнавання: якщо воно якраз іде, дочекаємося його
@@ -253,6 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         status.model = .loading
         let retention = settings.modelRetention
+        let warmUp = settings.warmUpModel
         let active: SpeechEngine = source.engine == .parakeet ? parakeet : whisper
         work.async { [weak self, status] in
             let start = Date()
@@ -266,6 +275,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 state = .ready(loadSeconds: Date().timeIntervalSince(start))
                 message = trial == nil ? "Попередню модель повернено." : "Нову модель встановлено."
                 if !clean { message += " Не всі зайві копії вдалося видалити." }
+                if warmUp { active.warmUp() }
+            } catch let error as ModelArchive.RecoveryFailure {
+                message = error.localizedDescription
+                state = .failed(message)
             } catch {
                 message = "Помилка перемикання. " + error.localizedDescription
                 do {
@@ -332,6 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         recorder.start(deviceUID: settings.microphoneUID, gains: settings.microphoneGains)
         recordingStartedAt = Date()
         phase = .recording
+        DispatchQueue.main.async { ModelUpdates.shared.recordingStarted() }
         generation += 1
         overlay.model.correctionsAvailable = correctionsShortcut.available
         overlay.model.previewEnabled = settings.livePreview
