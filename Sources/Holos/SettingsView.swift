@@ -6,7 +6,6 @@ import UniformTypeIdentifiers
 // як у Системних параметрах: пояснення — у підписах під розділами й під перемикачами.
 // Показуємо лише те, що стосується вибраного: дозволи — коли їх бракує, налаштування whisper — коли вибрано whisper.
 
-private let paneWidth: CGFloat = 520
 
 /// Перемикач із поясненням під назвою — як у Системних параметрах
 private struct DescribedToggle: View {
@@ -180,7 +179,6 @@ struct GeneralPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: paneWidth, height: needsPermissions ? 690 : 550)
     }
 
     private var needsPermissions: Bool {
@@ -228,7 +226,7 @@ struct MicrophonePane: View {
                     HStack(spacing: 10) {
                         // Без step: інакше macOS малює 36 поділок; до цілих дБ округлює прив'язка
                         Slider(value: gain, in: Settings.gainRange)
-                            .frame(width: 190)
+                            .frame(minWidth: 80, idealWidth: 190, maxWidth: 260)
                         Text(Self.format(decibels: gain.wrappedValue))
                             .monospacedDigit()
                             .frame(width: Self.trailingWidth, alignment: .trailing)
@@ -238,7 +236,7 @@ struct MicrophonePane: View {
                 LabeledContent("Рівень") {
                     HStack(spacing: 10) {
                         LevelMeter(level: tester.level)
-                            .frame(width: 190)
+                            .frame(minWidth: 80, idealWidth: 190, maxWidth: 260)
                         Button(tester.isRunning ? "Зупинити" : "Перевірити", action: toggleTest)
                             .fixedSize()
                             .frame(width: Self.trailingWidth, alignment: .trailing)
@@ -259,7 +257,6 @@ struct MicrophonePane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: paneWidth, height: 340)
         .onAppear(perform: refresh)
         .onDisappear { tester.stop() }
         .onChange(of: settings.microphoneUID) { _, _ in
@@ -401,7 +398,6 @@ struct RecognitionPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: paneWidth, height: height)
         .onAppear {
             models = InstalledModel.scan()
             refreshJournal()
@@ -435,11 +431,6 @@ struct RecognitionPane: View {
     }
 
     private var isParakeet: Bool { settings.engine == .parakeet }
-
-    /// Виміряно на зібраному вікні: менше — низ форми обрізано, більше — порожнеча внизу
-    private var height: CGFloat {
-        (isParakeet ? 500 : 580) + (settings.keepJournal ? 80 : 0) + (showsCloudWarning ? 50 : 0)
-    }
 
     /// Вибір моделі сам перемикає рушій: окремого перемикача рушія немає
     private var modelSelection: Binding<String> {
@@ -495,83 +486,89 @@ struct ReplacementsPane: View {
     /// Сортування за колонкою (клік по заголовку). Заміни діють зверху вниз, тож воно змінює й порядок застосування.
     @State private var sortOrder: [KeyPathComparator<ReplacementRule>] = []
 
-    // Без Form: у згрупованій формі вкладений List чи Table не прокручується — SwiftUI вимикає йому
-    // прокрутку, і колесо миші гортає саму форму. Тож таблиця — єдине, що тут прокручується.
     var body: some View {
-        ScrollViewReader { proxy in
-            VStack(alignment: .leading, spacing: 8) {
-                Table(settings.replacementRules, selection: $selection, sortOrder: $sortOrder) {
-                    TableColumn("Модель пише", value: \.from) { rule in
-                        TextField("", text: binding(rule.id, \.from), prompt: Text("пі ейч пі шторм"))
-                    }
-                    TableColumn("Замінити на", value: \.to) { rule in
-                        TextField("", text: binding(rule.id, \.to), prompt: Text("прибрати"))
-                    }
-                }
-                .tableStyle(.bordered(alternatesRowBackgrounds: true))
-                .onChange(of: sortOrder) { _, order in
-                    settings.replacementRules.sort(using: order)
-                }
-                .frame(height: 240)
-                .overlay {
-                    if settings.replacementRules.isEmpty {
-                        Text("Замін поки немає — натисніть +")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                HStack(spacing: 12) {
-                    Button { add(scrollingWith: proxy) } label: { Image(systemName: "plus") }
-                        .help("Додати заміну")
-                    Button(action: removeSelected) { Image(systemName: "minus") }
-                        .help("Видалити вибрані")
-                        .disabled(selection.isEmpty)
-                    Spacer()
-                    Button("Показати файл замін") {
-                        NSWorkspace.shared.activateFileViewerSelecting([SettingsFiles.defaultDirectory.appendingPathComponent("replacements.json")])
-                    }
-                }
-                .buttonStyle(.borderless)
-                HStack {
-                    Button("Експорт…", action: exportRules)
-                        .disabled(settings.replacementRules.isEmpty)
-                        .help("Зберегти копію списку у файл")
-                    Button("Імпорт…") { readRules(replacing: true) }
-                        .help("Замінити весь список після підтвердження")
-                    Button("Додати…") { readRules(replacing: false) }
-                        .help("Додати з файла лише нові фрази")
-                }
-                if hasDuplicates {
-                    HStack {
-                        Footnote("Є повтори в колонці «Модель пише»: діє лише перша заміна з такою фразою.", warning: true)
-                        Button("Прибрати повтори", action: removeDuplicates)
-                    }
-                }
-                Footnote("Holos замінює ці фрази в уже розпізнаному тексті. Регістр не важить, лише цілі слова; «*» — будь-яке закінчення («страйп*» — і «страйпі», і «страйпом»); порожнє «Замінити на» прибирає фразу.")
-
-                Divider().padding(.vertical, 6)
-
-                // Рядок «Вставиться» є завжди, щоб вікно не стрибало з першою літерою
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 8) {
-                    GridRow {
-                        Text("Перевірити")
-                        TextField("", text: $sample, prompt: Text("відкрий пі ейч пі шторм"))
-                    }
-                    GridRow {
-                        Text("Вставиться")
-                        // Не більше трьох рядків: інакше вікно росте з кожним рядком довгого тексту
-                        Text(sample.isEmpty ? "—" : preview)
-                            .lineLimit(3)
-                            .truncationMode(.middle)
-                            .help(preview)
-                            .textSelection(.enabled)
-                            .foregroundStyle(sample.isEmpty ? .secondary : .primary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+        GeometryReader { geometry in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    contents(proxy: proxy)
+                        .frame(minHeight: geometry.size.height, alignment: .top)
                 }
             }
-            .padding(20)
-            .frame(width: paneWidth)
         }
+    }
+
+    private func contents(proxy: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Table(settings.replacementRules, selection: $selection, sortOrder: $sortOrder) {
+                TableColumn("Модель пише", value: \.from) { rule in
+                    TextField("", text: binding(rule.id, \.from), prompt: Text("пі ейч пі шторм"))
+                }
+                TableColumn("Замінити на", value: \.to) { rule in
+                    TextField("", text: binding(rule.id, \.to), prompt: Text("прибрати"))
+                }
+            }
+            .tableStyle(.bordered(alternatesRowBackgrounds: true))
+            .onChange(of: sortOrder) { _, order in
+                settings.replacementRules.sort(using: order)
+            }
+            .frame(minHeight: 240, maxHeight: .infinity)
+            .overlay {
+                if settings.replacementRules.isEmpty {
+                    Text("Замін поки немає — натисніть +")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            HStack(spacing: 12) {
+                Button { add(scrollingWith: proxy) } label: { Image(systemName: "plus") }
+                    .help("Додати заміну")
+                Button(action: removeSelected) { Image(systemName: "minus") }
+                    .help("Видалити вибрані")
+                    .disabled(selection.isEmpty)
+                Spacer()
+                Button("Показати файл замін") {
+                    NSWorkspace.shared.activateFileViewerSelecting([SettingsFiles.defaultDirectory.appendingPathComponent("replacements.json")])
+                }
+            }
+            .buttonStyle(.borderless)
+            HStack {
+                Button("Експорт…", action: exportRules)
+                    .disabled(settings.replacementRules.isEmpty)
+                    .help("Зберегти копію списку у файл")
+                Button("Імпорт…") { readRules(replacing: true) }
+                    .help("Замінити весь список після підтвердження")
+                Button("Додати…") { readRules(replacing: false) }
+                    .help("Додати з файла лише нові фрази")
+            }
+            if hasDuplicates {
+                HStack {
+                    Footnote("Є повтори в колонці «Модель пише»: діє лише перша заміна з такою фразою.", warning: true)
+                    Button("Прибрати повтори", action: removeDuplicates)
+                }
+            }
+            Footnote("Holos замінює ці фрази в уже розпізнаному тексті. Регістр не важить, лише цілі слова; «*» — будь-яке закінчення («страйп*» — і «страйпі», і «страйпом»); порожнє «Замінити на» прибирає фразу.")
+
+            Divider().padding(.vertical, 6)
+
+            // Рядок «Вставиться» є завжди, щоб вікно не стрибало з першою літерою
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 8) {
+                GridRow {
+                    Text("Перевірити")
+                    TextField("", text: $sample, prompt: Text("відкрий пі ейч пі шторм"))
+                }
+                GridRow {
+                    Text("Вставиться")
+                    // Не більше трьох рядків: інакше вікно росте з кожним рядком довгого тексту
+                    Text(sample.isEmpty ? "—" : preview)
+                        .lineLimit(3)
+                        .truncationMode(.middle)
+                        .help(preview)
+                        .textSelection(.enabled)
+                        .foregroundStyle(sample.isEmpty ? .secondary : .primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(20)
     }
 
     private func message(_ title: String, _ detail: String) {
@@ -736,7 +733,6 @@ struct WorkflowPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: paneWidth, height: selected.isEmpty ? 510 : 655)
         .onAppear { refresh() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in refresh() }
     }
