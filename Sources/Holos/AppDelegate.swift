@@ -4,7 +4,7 @@ import Combine
 import ServiceManagement
 import SwiftUI
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
     private enum Phase { case idle, recording, transcribing, reviewing }
 
     private let settings = Settings.shared
@@ -551,12 +551,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.menu = makeStatusMenu()
+        updateStatusItem()
+    }
+
+    func makeStatusMenu() -> NSMenu {
         let menu = NSMenu()
         menu.delegate = self
         stateMenuItem.isEnabled = false
         menu.addItem(stateMenuItem)
         menu.addItem(.separator())
+        let search = menu.addItem(withTitle: "Історія…", action: #selector(searchHistory), keyEquivalent: "")
+        search.target = self
         menu.addItem(submenuItem("Записи", historyMenu))
+        let replacements = menu.addItem(withTitle: "Заміни…", action: #selector(openReplacements), keyEquivalent: "")
+        replacements.target = self
         let learn = NSMenuItem(title: "Запропонувати заміни після правок…", action: #selector(learnCorrections), keyEquivalent: "")
         if correctionsShortcut.available { learn.title += "  ⌃⇧R" }
         learn.target = self
@@ -575,8 +584,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         versionItem.isEnabled = false
         menu.addItem(versionItem)
         menu.addItem(NSMenuItem(title: "Вийти з Holos", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        statusItem.menu = menu
-        updateStatusItem()
+        return menu
     }
 
     /// Підменю збираються щоразу перед показом: мікрофон могли під'єднати чи від'єднати,
@@ -846,6 +854,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func selectTriggerKey(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let key = TriggerKey(rawValue: raw) else { return }
         settings.triggerKey = key
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action != #selector(searchHistory) || phase == .idle
+    }
+
+    @objc private func openReplacements() {
+        settingsWindow.show(.replacements)
     }
 
     @objc private func openSettings() {
